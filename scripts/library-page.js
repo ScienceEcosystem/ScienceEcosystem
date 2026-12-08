@@ -130,21 +130,21 @@
 
   // ---- Item type config ----
   const ITEM_TYPES = {
-    "journal-article": { label: "Journal Article", bibtex: "article",   fields: ["volume","issue","pages","issn"] },
-    "review":          { label: "Review",           bibtex: "article",   fields: ["volume","issue","pages","issn"] },
-    "book":            { label: "Book",             bibtex: "book",      fields: ["publisher","isbn","edition"] },
-    "book-chapter":    { label: "Book Chapter",     bibtex: "incollection", fields: ["publisher","isbn","pages"] },
-    "conference-paper":{ label: "Conference Paper", bibtex: "inproceedings", fields: ["conference","pages"] },
-    "preprint":        { label: "Preprint",         bibtex: "misc",      fields: ["repository","arxiv_id"] },
-    "dataset":         { label: "Dataset",          bibtex: "misc",      fields: ["publisher","repository"] },
-    "dissertation":    { label: "Dissertation",     bibtex: "phdthesis", fields: ["institution"] },
-    "report":          { label: "Report",           bibtex: "techreport",fields: ["publisher"] },
-    "letter":          { label: "Letter",           bibtex: "article",   fields: ["volume","issue","pages"] },
-    "editorial":       { label: "Editorial",        bibtex: "article",   fields: ["volume","issue","pages"] },
-    "other":           { label: "Other",            bibtex: "misc",      fields: [] },
-    "note":            { label: "Note",              bibtex: "misc",      fields: [] },
-    "webpage":         { label: "Web Page",          bibtex: "misc",      fields: ["url","accessed"] },
-    "file":            { label: "File",              bibtex: "misc",      fields: [] },
+    "journal-article": { label: "Journal Article", fields: ["volume","issue","pages","issn"] },
+    "review":          { label: "Review",           fields: ["volume","issue","pages","issn"] },
+    "book":            { label: "Book",             fields: ["publisher","isbn","edition"] },
+    "book-chapter":    { label: "Book Chapter",     fields: ["publisher","isbn","pages"] },
+    "conference-paper":{ label: "Conference Paper", fields: ["conference","pages"] },
+    "preprint":        { label: "Preprint",         fields: ["repository","arxiv_id"] },
+    "dataset":         { label: "Dataset",          fields: ["publisher","repository"] },
+    "dissertation":    { label: "Dissertation",     fields: ["institution"] },
+    "report":          { label: "Report",           fields: ["publisher"] },
+    "letter":          { label: "Letter",           fields: ["volume","issue","pages"] },
+    "editorial":       { label: "Editorial",        fields: ["volume","issue","pages"] },
+    "other":           { label: "Other",            fields: [] },
+    "note":            { label: "Note",              fields: [] },
+    "webpage":         { label: "Web Page",          fields: ["url","accessed"] },
+    "file":            { label: "File",              fields: [] },
   };
   // Standalone notes and files have nothing to cite — kept out of citation/bibliography exports
   const NON_CITABLE_TYPES = new Set(["note","file"]);
@@ -173,206 +173,16 @@
     return item.extra_fields || {};
   }
 
-  // ---- Citation formatters (lightweight, no deps) ----
-  function splitName(full){
-    const s=String(full||"").trim();
-    if(s.includes(",")){ const [f,...r]=s.split(","); return {family:f.trim(),given:r.join(",").trim()}; }
-    const parts=s.split(/\s+/); const family=parts.pop()||""; return {family,given:parts.join(" ")};
-  }
-  // item.authors is stored as a single string. Every automated import path
-  // (Zotero sync, OpenAlex add, add-by-DOI) joins full names with ", " —
-  // e.g. "Carsten F. Dormann, Stanislaus J. Schymanski, …" — and the manual
-  // edit field asks for the same "First Last, First Last" order. Older manual
-  // entries may still use "Last, First; Last, First". Splitting on comma
-  // unconditionally (the old behavior here) swallowed an entire multi-author
-  // string into one "name" and produced garbage initials for every paper
-  // with 3+ authors. Semicolon presence disambiguates which convention is in use.
-  function splitAuthors(str){
-    const s=String(str||"").trim();
-    if(!s) return [];
-    if(s.includes(";")) return s.split(";").map(x=>x.trim()).filter(Boolean);
-    return s.split(",").map(x=>x.trim()).filter(Boolean);
-  }
-  function fmtBibTeX(item){
-    const ef = getExtraFields(item);
-    const typ = ITEM_TYPES[getItemType(item)] || ITEM_TYPES["journal-article"];
-    const authors=splitAuthors(item.authors).map(a=>{ const p=splitName(a.trim()); return p.family+(p.given?", "+p.given:""); });
-    const key=((authors[0]||"").split(",")[0]||"key").replace(/\s+/g,"")+(item.year||"")+(item.title||"").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,10);
-    const venueKey = typ.bibtex==="book"||typ.bibtex==="phdthesis" ? "  publisher" : (typ.bibtex==="inproceedings"||typ.bibtex==="incollection" ? "  booktitle" : "  journal");
-    return [`@${typ.bibtex}{${key},`,
-      `  title={${esc(item.title||"")}},`,
-      authors.length?`  author={${authors.join(" and ")}},`:"",
-      item.venue?`${venueKey}={${item.venue}},`:"",
-      ef.conference?`  booktitle={${ef.conference}},`:"",
-      item.year?`  year={${item.year}},`:"",
-      ef.volume?`  volume={${ef.volume}},`:"",
-      ef.issue?`  number={${ef.issue}},`:"",
-      ef.pages?`  pages={${ef.pages}},`:"",
-      ef.publisher?`  publisher={${ef.publisher}},`:"",
-      ef.institution?`  school={${ef.institution}},`:"",
-      ef.isbn?`  isbn={${ef.isbn}},`:"",
-      ef.arxiv_id?`  eprint={${ef.arxiv_id}},archivePrefix={arXiv},`:"",
-      item.doi?`  doi={${item.doi}},`:"",
-      ef.url?`  url={${ef.url}},`:"",
-      ef.accessed?`  note={Accessed: ${ef.accessed}},`:"",
-      "}"].filter(Boolean).join("\n");
-  }
-  // Real, publisher-authoritative BibTeX when the item has a DOI (via
-  // components.js's fetchRealBibTeX, which does DOI content negotiation
-  // against Crossref) — correct entry type, complete venue/volume/pages,
-  // proper name handling ("van Bijsterveldt" etc.), none of which our own
-  // fmtBibTeX() above can guarantee since it's built from whatever fields
-  // happen to be in our own DB. Falls back to fmtBibTeX() for DOI-less
-  // items or if the fetch fails — every call site already handles a
-  // synchronous fmtBibTeX() result, so this only changes what feeds it.
-  async function realOrLocalBibTeX(item){
-    if (item.doi && globalThis.SE?.components?.fetchRealBibTeX){
-      const real = await globalThis.SE.components.fetchRealBibTeX(item.doi);
-      if (real) return real;
-    }
-    return fmtBibTeX(item);
-  }
-  function authorInitials(given){
-    return given.split(/\s+/).filter(Boolean).map(n=>n[0].toUpperCase()+".").join(" ");
-  }
-  function fmtAPA(item){
-    const ef = getExtraFields(item);
-    const authors=splitAuthors(item.authors).map(a=>a.trim()).filter(Boolean);
-    const names=authors.map(a=>{ const p=splitName(a); return p.given?`${p.family}, ${authorInitials(p.given)}`:p.family; });
-    let authorStr="";
-    if(names.length===1) authorStr=names[0];
-    else if(names.length===2) authorStr=names.join(", & ");
-    else if(names.length>2) authorStr=names.slice(0,-1).join(", ")+", & "+names[names.length-1];
-    const year=item.year?`(${item.year}). `:"";
-    const title=(item.title||"").trim();
-    const venue=item.venue?` *${item.venue}*`:"";
-    const volIss = ef.volume ? (ef.issue ? `, *${ef.volume}*(${ef.issue})` : `, *${ef.volume}*`) : "";
-    const pages = ef.pages ? `, ${ef.pages}` : "";
-    const doi=item.doi?` https://doi.org/${item.doi}`:"";
-    const publisher=ef.publisher?` ${ef.publisher}.`:"";
-    const institution=ef.institution?` ${ef.institution}.`:"";
-    const repo=ef.repository?` ${ef.repository}.`:"";
-    const arxiv=ef.arxiv_id?` arXiv:${ef.arxiv_id}`:"";
-    const typeStr = getItemType(item);
-    let source="";
-    if(typeStr==="book"||typeStr==="report") source=publisher;
-    else if(typeStr==="book-chapter") source=`${item.venue?` In *${item.venue}*`:""}${ef.pages?` (pp. ${ef.pages})`:""}.${publisher}`;
-    else if(typeStr==="dissertation") source=institution;
-    else if(typeStr==="preprint") source=repo+arxiv;
-    else source=`${venue}${volIss}${pages}.`;
-    return `${authorStr?authorStr+" ":""}${year}${title}.${source}${doi}`.trim();
-  }
-  function fmtMLA(item){
-    const ef = getExtraFields(item);
-    const authors=splitAuthors(item.authors).map(a=>a.trim()).filter(Boolean);
-    const names=authors.map(a=>{ const p=splitName(a); return p.given?`${p.family}, ${p.given}`:p.family; });
-    let authorStr="";
-    if(names.length===1) authorStr=names[0];
-    else if(names.length===2) authorStr=`${names[0]}, and ${authors[1]}`;
-    else if(names.length>2) authorStr=`${names[0]}, et al.`;
-    const title=item.title?`"${item.title}."`: "";
-    const venue=item.venue?` *${item.venue}*,`:"";
-    const vol=ef.volume?(ef.issue?` vol. ${ef.volume}, no. ${ef.issue},`:` vol. ${ef.volume},`):"";
-    const pages=ef.pages?` pp. ${ef.pages},`:"";
-    const year=item.year?` ${item.year}.`:"";
-    const doi=item.doi?` doi:${item.doi}.`:"";
-    return `${authorStr?authorStr+". ":""}${title}${venue}${vol}${pages}${year}${doi}`.trim();
-  }
-  function fmtRIS(item){
-    const authors=splitAuthors(item.authors);
-    const ef=getExtraFields(item);
-    const typ=getItemType(item);
-    return [typ==="webpage"?"TY  - ELEC":(typ==="book-chapter"?"TY  - CHAP":"TY  - JOUR"),
-      ...authors.map(a=>{ const p=splitName(a.trim()); return "AU  - "+p.family+(p.given?", "+p.given:""); }),
-      "TI  - "+(item.title||""),
-      item.venue?(typ==="webpage"||typ==="book-chapter"?"T2  - ":"JO  - ")+item.venue:"",
-      ef.pages?"SP  - "+ef.pages:"",
-      ef.publisher?"PB  - "+ef.publisher:"",
-      item.year?"PY  - "+item.year:"",
-      item.doi?"DO  - "+item.doi:"",
-      ef.url?"UR  - "+ef.url:"",
-      ef.accessed?"Y2  - "+ef.accessed:"",
-      "ER  - "].filter(Boolean).join("\n");
-  }
-  function fmtChicago(item){
-    const ef=getExtraFields(item);
-    const rawAuthors=splitAuthors(item.authors).map(a=>a.trim()).filter(Boolean);
-    const names=rawAuthors.map((a,i)=>{ const p=splitName(a); return i===0?(p.given?`${p.family}, ${p.given}`:p.family):(p.given?`${p.given} ${p.family}`:p.family); });
-    let authorStr="";
-    if(names.length===1) authorStr=names[0];
-    else if(names.length<=3) authorStr=names.slice(0,-1).join(", ")+" and "+names[names.length-1];
-    else authorStr=names[0]+" et al.";
-    const year=item.year?`${item.year}`:"n.d.";
-    const title=item.title?`"${item.title}."`: "";
-    const venue=item.venue?` *${item.venue}*`:"";
-    const vol=ef.volume?(ef.issue?` ${ef.volume}, no. ${ef.issue}`:" "+ef.volume):"";
-    const pages=ef.pages?`: ${ef.pages}`:"";
-    const doi=item.doi?` https://doi.org/${item.doi}`:"";
-    return `${authorStr?authorStr+". ":""}${year}. ${title}${venue}${vol}${pages}.${doi}`.trim();
-  }
-  function fmtVancouver(item){
-    const ef=getExtraFields(item);
-    const rawAuthors=splitAuthors(item.authors).map(a=>a.trim()).filter(Boolean);
-    const names=rawAuthors.map(a=>{ const p=splitName(a); const initials=(p.given||"").split(/\s+/).filter(Boolean).map(n=>n[0].toUpperCase()).join(""); return p.family+(initials?" "+initials:""); });
-    const authorStr=names.length>6?names.slice(0,6).join(", ")+" et al.":names.join(", ");
-    const vol=ef.volume?`${ef.volume}`:"";
-    const iss=ef.issue?`(${ef.issue})`:"";
-    const pages=ef.pages?`:${ef.pages}`:"";
-    const year=item.year?` ${item.year}`:""
-    const venue=item.venue?` ${item.venue}.`:"";
-    const doi=item.doi?` doi:${item.doi}`:"";
-    return `${authorStr?authorStr+". ":""}${item.title||""}. ${venue}${year}${vol?";"+vol:""}${iss}${pages}.${doi}`.replace(/\s{2,}/g," ").trim();
-  }
-  function fmtIEEE(item){
-    const ef=getExtraFields(item);
-    const rawAuthors=splitAuthors(item.authors).map(a=>a.trim()).filter(Boolean);
-    const names=rawAuthors.map(a=>{ const p=splitName(a); const initials=(p.given||"").split(/\s+/).filter(Boolean).map(n=>n[0].toUpperCase()+".").join(" "); return initials?`${initials} ${p.family}`:p.family; });
-    let authorStr="";
-    if(names.length===1) authorStr=names[0];
-    else if(names.length===2) authorStr=`${names[0]} and ${names[1]}`;
-    else authorStr=names.slice(0,-1).join(", ")+", and "+names[names.length-1];
-    const title=item.title?`"${item.title},"`: "";
-    const venue=item.venue?` *${item.venue}*,`:"";
-    const vol=ef.volume?` vol. ${ef.volume},`:"";
-    const iss=ef.issue?` no. ${ef.issue},`:"";
-    const pages=ef.pages?` pp. ${ef.pages},`:"";
-    const year=item.year?` ${item.year}.`:"";
-    const doi=item.doi?` doi: ${item.doi}.`:"";
-    return `${authorStr?authorStr+", ":""}${title}${venue}${vol}${iss}${pages}${year}${doi}`.trim();
-  }
-  function fmtHarvard(item){
-    const ef=getExtraFields(item);
-    const rawAuthors=splitAuthors(item.authors).map(a=>a.trim()).filter(Boolean);
-    const names=rawAuthors.map(a=>{ const p=splitName(a); return p.given?`${p.family}, ${p.given.split(/\s+/).filter(Boolean).map(n=>n[0].toUpperCase()+".").join(" ")}`:p.family; });
-    let authorStr="";
-    if(names.length===1) authorStr=names[0];
-    else if(names.length===2) authorStr=`${names[0]} and ${names[1]}`;
-    else authorStr=names.slice(0,-1).join(", ")+" and "+names[names.length-1];
-    const year=item.year?`(${item.year}) `:"";
-    const title=item.title?`'${item.title}',`:"";
-    const venue=item.venue?` *${item.venue}*,`:"";
-    const volIss=ef.volume?(ef.issue?` ${ef.volume}(${ef.issue}),`:` ${ef.volume},`):"";
-    const pages=ef.pages?` pp. ${ef.pages}.`:" ";
-    const doi=item.doi?` doi: ${item.doi}.`:"";
-    return `${authorStr?authorStr+" ":""}${year}${title}${venue}${volIss}${pages}${doi}`.trim();
-  }
-  function fmtNature(item){
-    const ef=getExtraFields(item);
-    const rawAuthors=splitAuthors(item.authors).map(a=>a.trim()).filter(Boolean);
-    const names=rawAuthors.map(a=>{ const p=splitName(a); const initials=(p.given||"").split(/\s+/).filter(Boolean).map(n=>n[0].toUpperCase()+".").join(""); return p.family+(initials?", "+initials:""); });
-    const authorStr=names.length>5?names.slice(0,5).join(", ")+" et al.":names.join(", ");
-    const title=item.title||"";
-    const venue=item.venue?` *${item.venue}*`:"";
-    const vol=ef.volume?` **${ef.volume}**,`:",";
-    const pages=ef.pages?` ${ef.pages}`:"";
-    const year=item.year?` (${item.year})`:""
-    const doi=item.doi?` https://doi.org/${item.doi}`:"";
-    return `${authorStr?authorStr+". ":""}${title}.${venue}${vol}${pages}${year}.${doi}`.trim();
-  }
-  const CITE_FMT_MAP={apa:fmtAPA,mla:fmtMLA,chicago:fmtChicago,harvard:fmtHarvard,vancouver:fmtVancouver,ieee:fmtIEEE,nature:fmtNature};
-  function buildBibliography(list, fmt){
-    const f=CITE_FMT_MAP[fmt]||fmtAPA;
-    return list.map(it=>f(it)).join("\n\n");
+  // ---- Citations ----
+  // Every citation here goes through the shared Cite panel (scripts/cite.js):
+  // styles rendered by citeproc on the server, BibTeX/RIS from the same data.
+  // The library's own metadata is what gets cited (SE.cite.fromLibrary), so
+  // edits made in the Info tab show up in the citation.
+  function openCitePanel(list, opts){
+    const citable = list.filter(it=>it && !NON_CITABLE_TYPES.has(getItemType(it)));
+    if(!citable.length){ toast("Nothing to cite here","error"); return; }
+    if(!globalThis.SE?.cite){ toast("Citation tools failed to load — reload the page","error"); return; }
+    globalThis.SE.cite.open(citable.map(it=>globalThis.SE.cite.fromLibrary(it)), opts);
   }
   function downloadText(filename, content, mime="text/plain"){
     const a=document.createElement("a");
@@ -1633,21 +1443,7 @@
         ${inTrash?`<button class="btn btn-secondary" id="bulkDeleteBtn" style="width:100%;margin-bottom:.4rem;color:#dc2626;border-color:#dc2626;">Delete permanently</button>`:""}
 
         <div style="margin-top:.85rem;padding-top:.75rem;border-top:1px solid #e5e7eb;">
-          <p style="font-size:.74rem;font-weight:600;color:#6b7280;text-transform:uppercase;letter-spacing:.04em;margin:0 0 .4rem;">Bibliography (${count} items)</p>
-          <div style="display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;">
-            <select id="bulkCiteFormatSelect" class="input" style="padding:.15rem .3rem;font-size:.77rem;">
-              <option value="apa">APA 7th</option>
-              <option value="mla">MLA 9th</option>
-              <option value="chicago">Chicago</option>
-              <option value="harvard">Harvard</option>
-              <option value="vancouver">Vancouver</option>
-              <option value="ieee">IEEE</option>
-              <option value="nature">Nature</option>
-            </select>
-            <button class="btn btn-secondary" id="bulkCopyCiteBtn" style="font-size:.77rem;padding:.2rem .45rem;">Copy citations</button>
-            <button class="btn btn-secondary" id="bulkExportBibBtn" style="font-size:.77rem;padding:.2rem .45rem;">↓ BibTeX</button>
-            <button class="btn btn-secondary" id="bulkExportRisBtn" style="font-size:.77rem;padding:.2rem .45rem;">↓ RIS</button>
-          </div>
+          <button class="btn btn-secondary" id="bulkCiteBtn" aria-haspopup="dialog" aria-expanded="false" style="width:100%;">Cite / export ${count} items…</button>
         </div>
       </div>`;
     $("#bulkTrashBtn")?.addEventListener("click", async()=>{
@@ -1699,26 +1495,9 @@
       toast(`${ids.length} item${ids.length===1?"":"s"} deleted permanently`);
     });
 
-    // Notes have no citation to export — excluded here since this helper's
-    // only consumers are the citation-export buttons just below.
-    const selectedItems=()=>ids.map(i=>items.find(x=>String(x.id)===String(i))).filter(it=>it && !NON_CITABLE_TYPES.has(getItemType(it)));
-    $("#bulkCopyCiteBtn")?.addEventListener("click", async()=>{
-      const fmt=$("#bulkCiteFormatSelect")?.value||"apa";
-      const text=buildBibliography(selectedItems(), fmt);
-      try{
-        await navigator.clipboard.writeText(text);
-        toast(`${fmt.toUpperCase()} bibliography copied (${ids.length} items)`,"success");
-      }catch(_e){ toast("Could not copy citations","error"); }
-    });
-    $("#bulkExportBibBtn")?.addEventListener("click", async()=>{
-      const entries = await Promise.all(selectedItems().map(it=>realOrLocalBibTeX(it)));
-      downloadText("bibliography.bib", entries.join("\n\n"));
-      toast("BibTeX downloaded","success");
-    });
-    $("#bulkExportRisBtn")?.addEventListener("click",()=>{
-      const text=selectedItems().map(it=>fmtRIS(it)).join("\n");
-      downloadText("bibliography.ris", text, "application/x-research-info-systems");
-      toast("RIS downloaded","success");
+    $("#bulkCiteBtn")?.addEventListener("click", e=>{
+      const list=ids.map(i=>items.find(x=>String(x.id)===String(i)));
+      openCitePanel(list, { opener: e.currentTarget });
     });
   }
 
@@ -1868,22 +1647,9 @@
           <!-- Annotations -->
           <div id="annotPanel" style="padding:.3rem 0;"></div>
 
-          <!-- Citation export -->
+          <!-- Citation -->
           <div style="display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;padding:.4rem 0;border-top:1px solid #f0f0f0;">
-            <button class="btn btn-secondary" id="exportBibBtn" style="font-size:.77rem;padding:.2rem .45rem;">↓ BibTeX</button>
-            <button class="btn btn-secondary" id="copyBibBtn" title="Copy BibTeX to clipboard" style="font-size:.77rem;padding:.2rem .45rem;">⧉ BibTeX</button>
-            <button class="btn btn-secondary" id="exportRisBtn" style="font-size:.77rem;padding:.2rem .45rem;">↓ RIS</button>
-            <button class="btn btn-secondary" id="copyRisBtn" title="Copy RIS to clipboard" style="font-size:.77rem;padding:.2rem .45rem;">⧉ RIS</button>
-            <select id="citeFormatSelect" class="input" style="padding:.15rem .3rem;font-size:.77rem;">
-              <option value="apa">APA 7th</option>
-              <option value="mla">MLA 9th</option>
-              <option value="chicago">Chicago</option>
-              <option value="harvard">Harvard</option>
-              <option value="vancouver">Vancouver</option>
-              <option value="ieee">IEEE</option>
-              <option value="nature">Nature</option>
-            </select>
-            <button class="btn btn-secondary" id="copyCiteBtn" style="font-size:.77rem;padding:.2rem .45rem;">Copy citation</button>
+            <button class="btn btn-secondary" id="citeItemBtn" aria-haspopup="dialog" aria-expanded="false" style="font-size:.79rem;padding:.22rem .5rem;">Cite / export…</button>
           </div>
         </div>
 
@@ -2054,43 +1820,7 @@
     // Add to collection
     $("#addToCollectionBtn").onclick=()=>addItemToCollection(id);
 
-    // Citation export
-    $("#exportBibBtn")?.addEventListener("click", async()=>{
-      const safe=(item.title||"citation").replace(/[^a-z0-9]/gi,"_").slice(0,40);
-      downloadText(safe+".bib", await realOrLocalBibTeX(item));
-      toast("BibTeX downloaded","success");
-    });
-    $("#exportRisBtn")?.addEventListener("click",()=>{
-      const safe=(item.title||"citation").replace(/[^a-z0-9]/gi,"_").slice(0,40);
-      downloadText(safe+".ris", fmtRIS(item), "application/x-research-info-systems");
-      toast("RIS downloaded","success");
-    });
-    $("#copyBibBtn")?.addEventListener("click", async ()=>{
-      try{
-        await navigator.clipboard.writeText(await realOrLocalBibTeX(item));
-        toast("BibTeX copied","success");
-      }catch(_e){
-        toast("Could not copy BibTeX","error");
-      }
-    });
-    $("#copyRisBtn")?.addEventListener("click", async ()=>{
-      try{
-        await navigator.clipboard.writeText(fmtRIS(item));
-        toast("RIS copied","success");
-      }catch(_e){
-        toast("Could not copy RIS","error");
-      }
-    });
-    $("#copyCiteBtn")?.addEventListener("click", async ()=>{
-      const fmt = $("#citeFormatSelect")?.value || "apa";
-      const text = buildBibliography([item], fmt);
-      try{
-        await navigator.clipboard.writeText(text);
-        toast(`${fmt.toUpperCase()} citation copied`,"success");
-      }catch(_e){
-        toast("Could not copy citation","error");
-      }
-    });
+    $("#citeItemBtn")?.addEventListener("click", e=>openCitePanel([item], { opener: e.currentTarget }));
 
     // Tag editing
     async function saveTags(tags){
@@ -2638,26 +2368,15 @@
       });
     })();
 
-    // Export the currently visible items (selected collection + filters) as one .bib file
-    $("#exportLibBibBtn")?.addEventListener("click", async()=>{
-      const list = applyFilters(currentViewItems()).filter(it=>!NON_CITABLE_TYPES.has(getItemType(it)));
-      if(!list.length){ toast("Nothing to export","error"); return; }
-      const usedKeys = new Set();
-      const rawEntries = await Promise.all(list.map(item=>realOrLocalBibTeX(item)));
-      const entries = rawEntries.map(entry=>{
-        const m = entry.match(/^@\w+\{([^,]*),/);
-        if(m){
-          let key = m[1], n = 2, base = m[1];
-          while(usedKeys.has(key)){ key = base + n; n++; }
-          usedKeys.add(key);
-          if(key !== base) entry = entry.replace(/^(@\w+\{)[^,]*,/, `$1${key},`);
-        }
-        return entry;
-      });
+    // Cite / export the currently visible items (selected collection + filters)
+    $("#exportLibBibBtn")?.addEventListener("click", e=>{
       const col = collections.find(c=>String(c.id)===String(currentCollectionId));
       const name = col ? col.name.toLowerCase().replace(/[^a-z0-9]+/g,"-") : "library";
-      downloadText(`scienceecosystem-${name}.bib`, entries.join("\n\n")+"\n");
-      toast(`Exported ${list.length} item${list.length===1?"":"s"} as .bib`,"success");
+      openCitePanel(applyFilters(currentViewItems()), {
+        opener: e.currentTarget,
+        title: col ? `Cite “${col.name}”` : undefined,
+        filename: `scienceecosystem-${name}`,
+      });
     });
 
     // ---- Keyboard shortcuts ----

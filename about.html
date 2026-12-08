@@ -137,12 +137,12 @@ FILE: about.html
     <!-- 4b. CITE ANYWHERE -->
     <section class="panel">
       <h2>Cite anywhere — free, no plugin required</h2>
-      <p>Every paper in your <a href="library.html">library</a> can be exported as BibTeX (<code>.bib</code>) or RIS, either one at a time from the "Cite" button on a paper, or as a single file for your whole library via the <strong>↓ Export .bib</strong> button on the library page. That one file is all you need to cite ScienceEcosystem papers from a text editor or Word — no paid Zotero/EndNote plugin required.</p>
+      <p>Every paper in your <a href="library.html">library</a> can be exported as BibTeX (<code>.bib</code>) or RIS, either one at a time from the "Cite" button on a paper, or as a single file for a whole collection via the <strong>Cite / export</strong> button on the library page. The same Cite button also formats references in APA, MLA, Chicago, Harvard, Vancouver, IEEE, Nature, or any style from Zotero's style repository. That one file is all you need to cite ScienceEcosystem papers from a text editor or Word — no paid Zotero/EndNote plugin required.</p>
 
       <h3 style="margin:1.5rem 0 .5rem;">Positron / VS Code → Word, PDF, or HTML</h3>
       <p>The free <a href="https://quarto.org/" target="_blank" rel="noopener">Quarto</a> extension for VS Code and Positron (built in to Positron, installable in VS Code) renders citations from a <code>.bib</code> file using any <a href="https://www.zotero.org/styles" target="_blank" rel="noopener">CSL citation style</a> — APA, Vancouver, Nature, and thousands more from Zotero's style repository.</p>
       <ol>
-        <li>Export your library as <code>library.bib</code> from the <a href="library.html">library page</a> and save it next to your manuscript.</li>
+        <li>On the <a href="library.html">library page</a>, open <strong>Cite / export</strong> and choose <strong>↓ BibTeX</strong>; save the file as <code>library.bib</code> next to your manuscript.</li>
         <li>Download a <code>.csl</code> style file for your target journal from <a href="https://www.zotero.org/styles" target="_blank" rel="noopener">zotero.org/styles</a>.</li>
         <li>In your <code>.qmd</code> or <code>.md</code> file, reference both in the YAML header:
           <pre style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:.75rem 1rem;overflow-x:auto;font-size:.85rem;"><code>---
@@ -214,7 +214,8 @@ csl: apa.csl
 
   <script src="scripts/search.js" defer></script>
   <script src="scripts/library.js" defer></script>
-  <script src="scripts/components.js" defer></script>
+  <script src="scripts/cite.js" defer></script>
+<script src="scripts/components.js" defer></script>
   <script src="scripts/session.js" defer></script>
   <script src="scripts/year.js" defer></script>
 </body>

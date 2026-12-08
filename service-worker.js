@@ -4,7 +4,7 @@
 //   - API calls to OpenAlex etc  → Network First (fresh data)
 //   - Everything else             → Network First with cache fallback
 
-const CACHE_VERSION = "se-v16";
+const CACHE_VERSION = "se-v17";
 const STATIC_CACHE = CACHE_VERSION + "-static";
 const DATA_CACHE = CACHE_VERSION + "-data";
 
@@ -22,6 +22,7 @@ const STATIC_ASSETS = [
   "/funder-finder.html",
   "/style.css",
   "/scripts/search.js",
+  "/scripts/cite.js",
   "/scripts/components.js",
   "/scripts/library.js",
   "/scripts/session.js",

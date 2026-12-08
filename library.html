@@ -271,7 +271,7 @@
             <button id="addByDoiBtn" class="btn btn-secondary">Add</button>
             <button id="importPdfBtn" class="btn btn-secondary" title="Add PDFs (identified as papers where possible) or any other file — or just drag files onto the page">Add file</button>
             <button id="newNoteBtn" class="btn btn-secondary" title="Add a freeform note, not tied to any paper">New note</button>
-            <button id="exportLibBibBtn" class="btn btn-secondary" title="Export the items shown here as a .bib file">↓ .bib</button>
+            <button id="exportLibBibBtn" class="btn btn-secondary" aria-haspopup="dialog" aria-expanded="false" title="Cite the items shown here in any style, or export them as BibTeX / RIS">Cite / export</button>
             <div style="position:relative;">
               <button id="columnsBtn" class="btn btn-secondary" title="Choose which columns to show" aria-haspopup="menu" aria-expanded="false">Columns ▾</button>
               <div id="columnsPanel" class="columns-panel" style="display:none;" role="menu"></div>
@@ -392,7 +392,8 @@
   <script src="scripts/search.js" defer></script>
   <script src="scripts/session.js" defer></script>
   <script src="scripts/library.js" defer></script>
-  <script src="scripts/components.js" defer></script>
+  <script src="scripts/cite.js" defer></script>
+<script src="scripts/components.js" defer></script>
   <script src="scripts/library-page.js" defer></script>
   <script src="scripts/year.js" defer></script>
 </body>

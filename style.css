@@ -2114,3 +2114,38 @@ body.annot-erase .pdf-annot { cursor: crosshair; }
   border-radius: 0 4px 4px 0;
   margin-bottom: .5rem;
 }
+
+/* ---------- Cite panel (scripts/cite.js) — one dialog for every Cite button ---------- */
+.se-cite-backdrop{ position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:9998; }
+.se-cite-panel{
+  position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:9999;
+  width:min(92vw,640px); max-height:90vh; overflow:auto; box-sizing:border-box;
+  background:var(--surface); color:var(--ink); border:1px solid #e5e7eb; border-radius:12px;
+  box-shadow:0 8px 32px rgba(0,0,0,.28); padding:1rem 1.1rem;
+}
+.se-cite-backdrop[hidden], .se-cite-panel[hidden], .se-cite-custom[hidden]{ display:none; }
+.se-cite-head{ display:flex; align-items:center; justify-content:space-between; gap:.75rem; margin-bottom:.75rem; }
+.se-cite-title{ font-size:1.05rem; margin:0; }
+.se-cite-close{ background:none; border:0; font-size:1.5rem; line-height:1; color:var(--ink-dim); cursor:pointer; padding:.1rem .4rem; border-radius:6px; }
+.se-cite-close:hover{ background:#f1f5f9; color:var(--ink); }
+.se-cite-style{ display:flex; align-items:center; gap:.5rem; font-size:.85rem; font-weight:600; color:var(--ink-dim); }
+.se-cite-style select{ flex:1; min-width:0; font-weight:400; }
+.se-cite-custom{ display:flex; gap:.4rem; margin-top:.5rem; }
+.se-cite-custom input{ flex:1; min-width:0; font-size:.85rem; }
+.se-cite-preview{
+  margin:.75rem 0; padding:.75rem .85rem; background:var(--bg); border:1px solid #e5e7eb; border-radius:8px;
+  font-size:.92rem; line-height:1.5; max-height:45vh; overflow:auto; overflow-wrap:anywhere;
+}
+.se-cite-preview .csl-entry{ padding-left:1.5em; text-indent:-1.5em; }
+.se-cite-preview .csl-entry + .csl-entry{ margin-top:.55rem; }
+.se-cite-preview .csl-left-margin{ display:inline; }
+.se-cite-preview .csl-right-inline{ display:inline; }
+.se-cite-preview.is-error{ color:#b91c1c; background:#fef2f2; border-color:#fecaca; }
+.se-cite-actions{ display:flex; flex-wrap:wrap; gap:.4rem; }
+.se-cite-actions .btn{ font-size:.85rem; }
+.se-cite-actions .btn:disabled{ opacity:.55; cursor:default; }
+.se-cite-status{ min-height:1.2em; margin:.5rem 0 0; font-size:.8rem; color:var(--ink-dim); }
+@media (max-width:480px){
+  .se-cite-panel{ padding:.85rem; }
+  .se-cite-actions .btn{ flex:1 1 calc(50% - .4rem); }
+}

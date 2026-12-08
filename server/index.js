@@ -24,6 +24,7 @@ import * as z from "zod/v4";
 const { Pool } = pkg;
 const fsp = fs.promises;
 import paperRoutes from "../routes/paper.js";
+import citeRoutes, { citeDoi, CiteError } from "./cite.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -134,6 +135,9 @@ const SESSION_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
 
 const app = express();
 app.set("trust proxy", 1);
+// A whole library view can be cited at once — well past express.json's
+// 100kb default. Parsed here first; the global parser below then skips it.
+app.use("/api/cite", express.json({ limit: "5mb" }));
 app.use(express.json());
 app.use(cookieParser(SESSION_SECRET));
 
@@ -242,9 +246,15 @@ app.use((req, res, next) => {
 
 // ── Simple in-memory rate limiter (no external package needed) ────────────────
 const _rateBuckets = new Map();
+// Each limiter counts only its own requests. These used to share one
+// per-IP bucket, so a paper page's burst of /api/paper/oa lookups (one per
+// reference) also locked that visitor out of the library, collections and
+// citation endpoints for the next minute.
+let _rateLimiterSeq = 0;
 function rateLimiter(windowMs, max) {
+  const scope = ++_rateLimiterSeq;
   return (req, res, next) => {
-    const key = req.ip || "unknown";
+    const key = `${scope}|${req.ip || "unknown"}`;
     const now = Date.now();
     const cutoff = now - windowMs;
     const hits = (_rateBuckets.get(key) || []).filter(t => t > cutoff);
@@ -717,6 +727,14 @@ async function pgInit() {
   await pool.query(`ALTER TABLE library_items ADD COLUMN IF NOT EXISTS item_type TEXT`);
   await pool.query(`ALTER TABLE library_items ADD COLUMN IF NOT EXISTS extra_fields JSONB`);
   await pool.query(`ALTER TABLE library_items ADD COLUMN IF NOT EXISTS read_status TEXT`);
+  // DOIs are stored bare ("10.1111/geb.12578"). OpenAlex imports used to keep
+  // its "https://doi.org/..." form, which citations then prefixed a second
+  // time. Idempotent: only touches rows that still carry a prefix.
+  await pool.query(`
+    UPDATE library_items
+       SET doi = NULLIF(btrim(regexp_replace(doi, '^\\s*(doi:\\s*|https?://(dx\\.)?doi\\.org/)', '', 'i')), '')
+     WHERE doi ~* '^\\s*(doi:|https?://(dx\\.)?doi\\.org/)'
+  `);
 
   // Standalone PDF annotations — independent of library membership
   await pool.query(`
@@ -1323,8 +1341,9 @@ function normalizeDoi(raw) {
   if (!raw) return "";
   return String(raw)
     .trim()
-    .replace(/^doi:/i, "")
-    .replace(/^https?:\/\/doi.org\//i, "");
+    .replace(/^doi:\s*/i, "")
+    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")
+    .trim();
 }
 function normalizeOpenAlexId(raw) {
   if (!raw) return "";
@@ -1452,7 +1471,7 @@ async function hydrateWorkMeta(idTail) {
   return {
     openalex_id: idTail,
     openalex_url: work.id,
-    doi: doi ? String(doi).replace(/^doi:/i,"") : null,
+    doi: doi ? normalizeDoi(doi) : null,
     title: work.display_name || work.title || "Untitled",
     year: work.publication_year ?? null,
     venue,
@@ -1782,6 +1801,7 @@ app.get("/health", (_req, res) => res.type("text").send("ok"));
 // ── Public API rate limiting — protects external proxy endpoints from bot abuse ─
 // These run before route handlers so limits apply to all matching paths.
 app.use("/api/paper/",      rateLimiter(60_000, 60));   // 60 req/min per IP
+app.use("/api/cite",        rateLimiter(60_000, 60));
 app.use("/api/profile/",    rateLimiter(60_000, 60));
 app.use("/api/topic/",      rateLimiter(60_000, 20));
 // journal-finder.html's default curated view alone renders 40+ journal
@@ -1890,6 +1910,7 @@ setInterval(() => {
 }, 10 * 60 * 1000);
 
 app.use(paperRoutes);
+app.use(citeRoutes);
 
 app.get("/api/journal/integrity/clear-cache", (_req, res) => {
   clearJournalIntegrityCache();
@@ -2968,11 +2989,13 @@ function buildMcpServer(tokenInfo) {
       style: z.enum(["apa", "mla", "chicago", "harvard", "vancouver", "ieee", "nature"]).optional().describe("Citation style, default apa"),
     },
   }, async ({ doi, style }) => {
-    const qs = new URLSearchParams({ doi, style: style || "apa" });
-    const r = await fetchWithTimeout(`http://127.0.0.1:${PORT}/api/paper/cite?${qs.toString()}`, {}, 10000);
-    const data = await r.json();
-    if (!r.ok) return { content: [{ type: "text", text: `Could not generate citation: ${data?.error || r.status}` }], isError: true };
-    return { content: [{ type: "text", text: data.citation }] };
+    try {
+      const { text } = await citeDoi(doi, style || "apa");
+      return { content: [{ type: "text", text }] };
+    } catch (e) {
+      const msg = e instanceof CiteError ? e.message : "Failed to render citation";
+      return { content: [{ type: "text", text: `Could not generate citation: ${msg}` }], isError: true };
+    }
   });
 
   server.registerTool("se_library_list", {
@@ -4029,7 +4052,8 @@ app.patch("/api/library/:id", async (req, res) => {
   const metaFields = ["title", "authors", "year", "venue", "doi", "abstract", "item_type", "read_status"];
   for (const f of metaFields) {
     if (f in body) {
-      const v = body[f] === null || body[f] === "" ? null : body[f];
+      let v = body[f] === null || body[f] === "" ? null : body[f];
+      if (f === "doi" && v) v = normalizeDoi(v) || null;
       vals.push(f === "year" ? (v ? parseInt(v, 10) : null) : v);
       sets.push(`${f} = $${vals.length}`);
     }

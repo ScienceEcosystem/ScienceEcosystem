@@ -792,49 +792,18 @@
     el.hidden = false;
   }
 
-  function collectCiteDataForHeader(work){
-    var venue = get(work,"host_venue.display_name",null) || get(work,"primary_location.source.display_name","") || "";
-    var doiRaw = work.doi || get(work,"ids.doi",null);
-    var doiClean = doiRaw ? String(doiRaw).replace(/^doi:/i,"") : "";
-    var doiHref = doiClean ? (doiClean.indexOf("http")===0 ? doiClean : ("https://doi.org/" + doiClean)) : "";
-    var first_page = get(work,"biblio.first_page","") || "";
-    var last_page  = get(work,"biblio.last_page","") || "";
-    var pages = (first_page && last_page) ? (first_page + "-" + last_page) : (first_page || last_page || "");
-    var authors = (get(work,"authorships",[])||[]).map(function(a){ return get(a,"author.display_name",""); }).filter(Boolean);
-    return {
-      title: work.display_name || "Untitled",
-      year: (work.publication_year != null ? String(work.publication_year) : "n.d."),
-      venue: venue,
-      volume: get(work,"biblio.volume","") || "",
-      issue: get(work,"biblio.issue","") || "",
-      pages: pages,
-      doi: doiClean,
-      doi_url: doiHref,
-      url: get(work,"primary_location.landing_page_url","") || doiHref || (work.id || ""),
-      authors: authors
-    };
-  }
   function buildActionsBar(p){
     var idTail = String(p.id||"").replace(/^https?:\/\/openalex\.org\//i,"");
     var doi = p.doi || get(p,"ids.doi",null) || "";
-    var cite = collectCiteDataForHeader(p);
+    var citeSpec = globalThis.SE?.cite ? globalThis.SE.cite.fromOpenAlex(p) : null;
     function attr(v){ return v ? escapeHtml(String(v)) : ""; }
     return ''
-      + '<article class="paper-card header-card" data-paper-id="'+attr(idTail)+'" '+(doi ? 'data-doi="'+attr(String(doi).replace(/^doi:/i,""))+'"' : '')+''
-      + ' data-cite-title="'+attr(cite.title)+'" data-cite-year="'+attr(cite.year)+'" data-cite-venue="'+attr(cite.venue)+'"'
-      + ' data-cite-volume="'+attr(cite.volume)+'" data-cite-issue="'+attr(cite.issue)+'" data-cite-pages="'+attr(cite.pages)+'"'
-      + ' data-cite-doi="'+attr(cite.doi)+'" data-cite-doiurl="'+attr(cite.doi_url)+'" data-cite-url="'+attr(cite.url)+'"'
-      + ' data-cite-authors="'+attr((cite.authors||[]).join(" | "))+'">'
+      + '<article class="paper-card header-card" data-paper-id="'+attr(idTail)+'" '+(doi ? 'data-doi="'+attr(String(doi).replace(/^doi:/i,""))+'"' : '')
+      + ' data-cite-title="'+attr(p.display_name || "Untitled")+'"'
+      + (citeSpec ? ' data-cite-spec="'+attr(JSON.stringify(citeSpec))+'"' : '') + '>'
         + '<div class="header-actions-inner">'
           + '<button class="btn btn-secondary btn-save" data-action="save-paper" aria-label="Add to Library">Add to Library</button>'
           + '<button class="btn btn-secondary btn-cite" data-action="open-cite" aria-haspopup="dialog" aria-expanded="false">Cite</button>'
-          + '<div class="cite-popover" role="dialog" aria-label="Cite this paper" hidden '
-            // position:fixed + centered, matching components.js's own card
-            // template — this page had its own copy of this markup using
-            // position:absolute with no top/left, which just rendered
-            // wherever its containing element happened to sit (docked to
-            // the side, per a real screenshot) instead of centered.
-            + 'style="position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:9999; max-width:640px; width:min(92vw,640px); max-height:90vh; overflow:auto; box-shadow:0 8px 32px rgba(0,0,0,.28); border:1px solid #e5e7eb; border-radius:12px; background:#fff; padding:12px;"></div>'
         + '</div>'
       + '</article>';
   }
