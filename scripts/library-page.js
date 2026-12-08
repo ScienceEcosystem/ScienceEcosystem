@@ -156,6 +156,12 @@
     url:"URL", accessed:"Accessed",
   };
 
+  // item.venue holds the journal for articles, but the containing book for a
+  // chapter (same as OpenAlex imports, where a chapter's source is the book)
+  function venueLabel(type) {
+    return type === "book-chapter" ? "Book title" : "Journal";
+  }
+
   function getItemType(item) {
     return item.item_type && ITEM_TYPES[item.item_type] ? item.item_type : "journal-article";
   }
@@ -175,8 +181,9 @@
   }
   // item.authors is stored as a single string. Every automated import path
   // (Zotero sync, OpenAlex add, add-by-DOI) joins full names with ", " —
-  // e.g. "Carsten F. Dormann, Stanislaus J. Schymanski, …". The manual edit
-  // field instead asks for "Last, First; Last, First". Splitting on comma
+  // e.g. "Carsten F. Dormann, Stanislaus J. Schymanski, …" — and the manual
+  // edit field asks for the same "First Last, First Last" order. Older manual
+  // entries may still use "Last, First; Last, First". Splitting on comma
   // unconditionally (the old behavior here) swallowed an entire multi-author
   // string into one "name" and produced garbage initials for every paper
   // with 3+ authors. Semicolon presence disambiguates which convention is in use.
@@ -191,7 +198,7 @@
     const typ = ITEM_TYPES[getItemType(item)] || ITEM_TYPES["journal-article"];
     const authors=splitAuthors(item.authors).map(a=>{ const p=splitName(a.trim()); return p.family+(p.given?", "+p.given:""); });
     const key=((authors[0]||"").split(",")[0]||"key").replace(/\s+/g,"")+(item.year||"")+(item.title||"").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,10);
-    const venueKey = typ.bibtex==="book"||typ.bibtex==="phdthesis" ? "  publisher" : (typ.bibtex==="inproceedings" ? "  booktitle" : "  journal");
+    const venueKey = typ.bibtex==="book"||typ.bibtex==="phdthesis" ? "  publisher" : (typ.bibtex==="inproceedings"||typ.bibtex==="incollection" ? "  booktitle" : "  journal");
     return [`@${typ.bibtex}{${key},`,
       `  title={${esc(item.title||"")}},`,
       authors.length?`  author={${authors.join(" and ")}},`:"",
@@ -249,6 +256,7 @@
     const typeStr = getItemType(item);
     let source="";
     if(typeStr==="book"||typeStr==="report") source=publisher;
+    else if(typeStr==="book-chapter") source=`${item.venue?` In *${item.venue}*`:""}${ef.pages?` (pp. ${ef.pages})`:""}.${publisher}`;
     else if(typeStr==="dissertation") source=institution;
     else if(typeStr==="preprint") source=repo+arxiv;
     else source=`${venue}${volIss}${pages}.`;
@@ -273,10 +281,13 @@
   function fmtRIS(item){
     const authors=splitAuthors(item.authors);
     const ef=getExtraFields(item);
-    return [getItemType(item)==="webpage"?"TY  - ELEC":"TY  - JOUR",
+    const typ=getItemType(item);
+    return [typ==="webpage"?"TY  - ELEC":(typ==="book-chapter"?"TY  - CHAP":"TY  - JOUR"),
       ...authors.map(a=>{ const p=splitName(a.trim()); return "AU  - "+p.family+(p.given?", "+p.given:""); }),
       "TI  - "+(item.title||""),
-      item.venue?(getItemType(item)==="webpage"?"T2  - ":"JO  - ")+item.venue:"",
+      item.venue?(typ==="webpage"||typ==="book-chapter"?"T2  - ":"JO  - ")+item.venue:"",
+      ef.pages?"SP  - "+ef.pages:"",
+      ef.publisher?"PB  - "+ef.publisher:"",
       item.year?"PY  - "+item.year:"",
       item.doi?"DO  - "+item.doi:"",
       ef.url?"UR  - "+ef.url:"",
@@ -1814,7 +1825,7 @@
             ${fgRow("Item Type", typeInfo.label)}
             ${fgRow("Author", item.authors||"—")}
             ${fgRow("Year", item.year??"")}
-            ${fgRow("Journal", item.venue||"")}
+            ${fgRow(venueLabel(itemType), item.venue||"")}
             ${fgRow("Volume", extraFields.volume||"")}
             ${fgRow("Issue", extraFields.issue||"")}
             ${fgRow("Pages", extraFields.pages||"")}
@@ -1888,10 +1899,10 @@
             <span class="fg-label">Title</span>
             <span class="fg-value"><input id="editTitle" class="input" value="${esc(item.title||"")}"></span>
             <span class="fg-label">Authors</span>
-            <span class="fg-value"><input id="editAuthors" class="input" value="${esc(item.authors||"")}" placeholder="Last, First; Last, First"></span>
+            <span class="fg-value"><input id="editAuthors" class="input" value="${esc(item.authors||"")}" placeholder="First Last, First Last"></span>
             <span class="fg-label">Year</span>
             <span class="fg-value"><input id="editYear" class="input" type="number" value="${esc(String(item.year||""))}" min="1000" max="2099" style="width:80px;"></span>
-            <span class="fg-label">Journal</span>
+            <span class="fg-label" id="editVenueLabel">${venueLabel(itemType)}</span>
             <span class="fg-value"><input id="editVenue" class="input" value="${esc(item.venue||"")}"></span>
             <div id="extraFieldsWrap" style="display:contents;"></div>
             <span class="fg-label">DOI</span>
@@ -1965,7 +1976,10 @@
       `).join("");
     }
     renderExtraFieldInputs(itemType);
-    $("#editItemType")?.addEventListener("change", function() { renderExtraFieldInputs(this.value); });
+    $("#editItemType")?.addEventListener("change", function() {
+      renderExtraFieldInputs(this.value);
+      $("#editVenueLabel").textContent = venueLabel(this.value);
+    });
 
     function collectExtraFields(type) {
       const fields = (ITEM_TYPES[type] || ITEM_TYPES["journal-article"]).fields;
