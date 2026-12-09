@@ -473,8 +473,20 @@ function isCitationQuery(q) {
 }
 
 function titleWords(s) {
-  return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "")
+  return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 3);
+}
+
+function citationDetailsMatch(item, q, pasted) {
+  const surname = titleWords(item.author?.[0]?.family);
+  const volume = String(item.volume || "").trim();
+  const firstPage = String(item.page || "").split(/[-–]/)[0].trim();
+  const years = [item.issued, item["published-print"]]
+    .map(d => d?.["date-parts"]?.[0]?.[0]).filter(Boolean).map(String);
+  if (!surname.length || !/^\d+$/.test(volume) || !/^\d+$/.test(firstPage) || !years.length) return false;
+  const nums = new Set(String(q).match(/\d+/g) || []);
+  return surname.every(w => pasted.has(w))
+    && years.some(y => nums.has(y)) && nums.has(volume) && nums.has(firstPage);
 }
 
 // Resolves a pasted citation to a DOI with Crossref's query.bibliographic,
@@ -482,20 +494,29 @@ function titleWords(s) {
 // search= is not: confirmed live that it found none of three real
 // citations (Beechie 2010 BioScience, Sass 2023 NAJFM, Kline & Wood 1996)
 // while Crossref ranked each one first with a 2-3x score gap.
-// Only trusted when the top hit clearly beats the runner-up AND nearly all
-// of its title's words appear in the pasted text — otherwise returns ""
-// and the normal search runs.
+// The top hit is trusted when either:
+//  - it clearly beats the runner-up AND nearly all of its title's words
+//    appear in the pasted text (full citations), or
+//  - its first author's surname, year, volume and first page all appear in
+//    the pasted text (title-less short references like "Lodge et al. 1998
+//    Australian Journal of Ecology 23:53-67" — these score low and lose the
+//    gap test to Crossref's untitled journal-issue records, but four
+//    matching details are as specific as a title).
+// Otherwise returns "" and the normal search runs.
 async function matchCitationDoi(q, signal) {
   try {
-    const url = `https://api.crossref.org/works?rows=2&select=DOI,title,score`
+    const url = `https://api.crossref.org/works?rows=2`
+      + `&select=DOI,title,score,author,issued,published-print,volume,page`
       + `&query.bibliographic=${encodeURIComponent(q)}&mailto=${OPENALEX_MAILTO}`;
     const res = await fetch(url, { signal });
     if (!res.ok) return "";
     const [top, second] = (await res.json())?.message?.items || [];
-    if (!top?.DOI || !top.title?.[0] || top.score < 60) return "";
+    if (!top?.DOI) return "";
+    const pasted = new Set(titleWords(q));
+    if (citationDetailsMatch(top, q, pasted)) return top.DOI;
+    if (!top.title?.[0] || top.score < 60) return "";
     if (second && top.score < second.score * 1.5) return "";
     const words = titleWords(top.title[0]);
-    const pasted = new Set(titleWords(q));
     const found = words.filter(w => pasted.has(w)).length;
     if (!words.length || found / words.length < 0.8) return "";
     return top.DOI;
