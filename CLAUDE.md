@@ -4,22 +4,120 @@ Last updated: 2026-06-25
 
 Is there a way to connect to publishers pages to see how your current publications are doing or is this kept hidden and will we not be able to connect to these things? i mean like example the https://wiley.scienceconnect.io/dashboard which is very good and also has access to autor pages login.
 
-this doi does not reveal anyghing why:https://doi.org/10.1577/1548-8659(1965)94%5B1:DPITBB%5D2.0.CO;2
-
-also not whan searching for the full citation:
-Darnell RM, Meierotto RR (1965) Diurnal periodicity in the black bullhead, Ictalurus melas (Rafinesque). Transactions of the American Fisheries Society 94(1): 1–8,https://doi.org/10.1577/1548-8659(1965)94%5B1:DPITBB%5D2.0.CO;2
-
-this doi also does not show any results:
-IPBES (2019) Summary for policymakers of the global assessment report on biodiversity and ecosystem services. Zenodo, https://doi.org/10.5281/zenodo.3553579
-
-when searching for this it does not find it but when only for title it does work, can it than not alsways try to find it:
-Kline JL, Wood BM (1996) Food habits and diet selectivity of the brown bullhead. Journal of Freshwater Ecology 11(2): 145–151
-
 https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-commerciele-uitgevers-en-flippen-hun-tijdschriften?utm_medium=social&utm_source=app&utm_campaign=earned&utm_content=20261011&utm_term=app-ios&gift=xKa7B
 
 =======================================================
 BUGS / QUICK FIXES
 =======================================================
+
+- [x] Topic pages showing another topic's Wikipedia article (2026-12-09)
+      — user switched topics: title changed, article text stayed the old
+      one, even after reload. scripts/topic.js caches the article in
+      localStorage (24h) under the topic's idTail, but boot() sets idTail
+      to "" for stub topics (no verified OpenAlex concept — common for
+      common-name and Wikipedia blue-link topics), so ALL stub topics
+      shared one "topic::wp_html" key: the first one cached won for a
+      day. Reproduced in Chrome: Tūī → Kererū → Kākāpō all showed the
+      Tūī article. Now keyed by the article itself (wp:<lang>:<title>),
+      and the old shared keys are removed from visitors' storage on load.
+      Verified each of the three now shows its own article. topic.js
+      cache-buster → v6.6.
+
+- [x] Pasted full citations now find the paper (2026-12-09) — user
+      searched reference-list entries (Beechie et al. 2010 BioScience;
+      Sass et al. 2023 NAJFM; earlier note: Kline & Wood 1996) and got
+      unrelated results or 0, while the title alone worked. Two causes:
+      extractProbableTitle() only recognised "(2010) Title", not the
+      "Pollock. 2010. Title." form common in fisheries/ecology journals;
+      and OpenAlex search= is poor at citation strings anyway (tested
+      live: found none of the three). scripts/search.js now sends
+      citation-shaped queries (isCitationQuery: year + author commas or
+      volume/pages) to Crossref's query.bibliographic, which exists for
+      exactly this, and opens the top hit like a DOI search — but only
+      when it beats the runner-up by 1.5x, scores ≥60, and ≥80% of its
+      title words appear in the pasted text; otherwise normal search
+      runs (title extraction also fixed for the bare-year form). Shows
+      "Matched your citation to DOI … via Crossref" so a wrong match is
+      visible. Verified in Chrome: Beechie, Sass, Kline & Wood, Darnell
+      & Meierotto 1965 all resolve to the right paper; keyword search
+      unchanged; a made-up citation returns 0 (no false match). The two
+      older DOI notes (Darnell bracket DOI, IPBES Zenodo DOI) already
+      worked — fixed earlier in fetchPaperByDoi(); removed from the top.
+
+- [x] One citation pipeline for the whole site (2026-12-08) — user
+      compared copies of the same paper (Hill et al. 2017, GEB) from the
+      library and the paper page: every style differed between the two, and
+      both had errors. Audit found 5 separate implementations (popover
+      formatters in components.js, a second set in library-page.js, three
+      BibTeX writers incl. profile.js's, two RIS writers, plus citeproc)
+      and these concrete bugs: library DOIs stored as "https://doi.org/…"
+      (server/index.js's OpenAlex→library mapping only stripped "doi:")
+      so citations printed "https://doi.org/https://doi.org/…"; literal
+      markdown _asterisks_ copied to the clipboard; "J. S..", "et al..";
+      MLA year/pages order; Chicago missing serial comma; RIS without
+      volume/issue/pages; colliding Crossref "Hill_2017" BibTeX keys.
+      The citeproc "upgrade" on the popover was itself broken: Crossref's
+      CSL-JSON says type "journal-article" (CSL wants "article-journal"),
+      so citeproc treated every paper as a generic item — APA printed
+      "In Journal (Vol. 26, Issue 6…)", Chicago/Harvard dropped volume and
+      pages, Vancouver added "[Internet] … Available from". And it swapped
+      the text in silently ~1s after opening, so what got copied depended
+      on timing. Why the user only ever saw the hand-written text: ROOT
+      CAUSE in rateLimiter() — every limiter shared ONE per-IP bucket, so
+      a paper page's ~100 /api/paper/oa reference lookups exhausted it and
+      /api/paper/cite (and library/collections calls) got 429 for a minute.
+      Rebuilt: - server/cite.js: the only engine. POST /api/cite {items:[{csl,
+      doi?, prefer?}], style?} → resolved CSL-JSON + citeproc html/text.
+      Crossref type mapping + field whitelist (drops "source: Crossref",
+      URL when a DOI exists), journal publisher left out of journal
+      articles (MLA printed "Wiley"), print date preferred for journal
+      articles, single entries lose the "1." number. Crossref lookups
+      capped at 50/request, 6 concurrent, cached 30 days. MCP se_cite
+      calls citeDoi() directly. Old GET /api/paper/cite and
+      /api/paper/bibtex removed from routes/paper.js. - scripts/cite.js (load BEFORE components.js): SE.cite — one Cite
+      panel used by every entry point (cards, paper header, library
+      Info tab "Cite / export…", library multi-select, library toolbar
+      "Cite / export" for the current view, profile owner export).
+      Same 7 styles everywhere + any Zotero style URL; Copy waits for
+      the real text (no swap) and puts text/html + text/plain on the
+      clipboard (italics survive into Word/Docs); one BibTeX writer
+      (keys Hill2017global, collisions → …b/…c) and one RIS writer,
+      both from the same resolved CSL-JSON. Cards carry the spec as
+      data-cite-spec JSON. Library items are cited from the user's own
+      metadata (SE.cite.fromLibrary) — what Info shows is what's cited.
+      Last chosen style remembered in localStorage. - DOIs: normalizeDoi() now strips dx.doi.org too; OpenAlex mapping
+      and PATCH /api/library/:id store bare DOIs; startup UPDATE strips
+      prefixes from existing library_items rows (idempotent). - rateLimiter(): each limiter has its own bucket now.
+      Known, deliberate: Vancouver and Nature print no DOI for journal
+      articles — that's the official CSL style files (already the latest
+      upstream versions), not our code. The /api/paper/ limiter (60/min)
+      is still smaller than one paper page's reference-OA burst — those
+      calls still 429 on long reference lists; separate issue.
+      Verified locally end-to-end in Chrome (Playwright): paper page, search
+      card, all 7 styles, clipboard html+text, .bib/.ris downloads,
+      Escape/focus return; library Info/multi-select/toolbar flows against
+      a disposable dev-branch user + items (torn down after); startup DOI
+      cleanup + PATCH normalization; 80-item bibliography in <1s. Note for
+      local dev: node_modules needed the documented clean reinstall again
+      (express/pg imports hung).
+
+- [x] Library Info edit: book title for Book Chapters + "First Last"
+      author guide (2026-12-08) — user couldn't enter a book title after
+      choosing Book Chapter as item type: the edit form only ever showed a
+      "Journal" field. scripts/library-page.js now relabels that same
+      venue field to "Book title" for book chapters (new venueLabel(),
+      also updates live when the type dropdown changes, and in the view
+      grid) — venue is already where OpenAlex imports put a chapter's
+      book, so no new column or extra_fields key. Citation output follows:
+      BibTeX @incollection now emits booktitle= (was journal=), APA gives
+      "In _Book_ (pp. x). Publisher.", RIS uses TY CHAP + T2/SP/PB.
+      Separately, the Authors placeholder said "Last, First; Last, First"
+      but every import path stores "First Last, First Last", and the
+      library table's surname column assumes that order — so typing as
+      the guide said showed first names in the list. Placeholder changed
+      to "First Last, First Last" to match (old semicolon-separated
+      "Last, First" entries still parse correctly in citations). Verified
+      with node --check + a formatter test on a sample chapter.
 
 - [x] Citation contexts overclaiming "via Semantic Scholar" when actually
       showing the citing paper's abstract (2026-06-25) — user flagged a
