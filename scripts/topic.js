@@ -61,6 +61,12 @@
       localStorage.setItem(cacheKey(topicId, key), JSON.stringify({ t: Date.now(), v: value }));
     } catch (_) {}
   }
+  // Drop the shared article entry left by the old idTail-keyed cache (see
+  // the Wikipedia block in boot) so it can't linger in visitors' storage.
+  try {
+    localStorage.removeItem("topic::wp_html");
+    localStorage.removeItem("topic::wp_rev");
+  } catch (_) {}
 
   // ---------- Wikipedia helpers ----------
   function detectWikiLangFromTopic(topic) {
@@ -2545,11 +2551,16 @@
       } catch (e) { /* SEO metadata is additive — never let it block the real page render */ }
 
       // Wikipedia article & revision (language-aware)
+      // Cached by the article it came from, not idTail: for stub topics
+      // (no OpenAlex concept) idTail is "" above, so every such topic used
+      // to share one "topic::wp_html" entry and showed whichever article
+      // was cached first, under the right title, for 24h.
       const wpTitle = (topic?.display_name || "").trim();
-      let articleHTML = cacheRead(idTail, "wp_html");
-      let revMeta = cacheRead(idTail, "wp_rev");
-      if (!articleHTML) { articleHTML = await loadWikipediaArticle(wpTitle, lang); cacheWrite(idTail, "wp_html", articleHTML); }
-      if (!revMeta) { revMeta = await loadWikipediaRevisionMeta(wpTitle, lang); cacheWrite(idTail, "wp_rev", revMeta); }
+      const wpKey = `wp:${lang}:${wpTitle}`;
+      let articleHTML = cacheRead(wpKey, "wp_html");
+      let revMeta = cacheRead(wpKey, "wp_rev");
+      if (!articleHTML) { articleHTML = await loadWikipediaArticle(wpTitle, lang); cacheWrite(wpKey, "wp_html", articleHTML); }
+      if (!revMeta) { revMeta = await loadWikipediaRevisionMeta(wpTitle, lang); cacheWrite(wpKey, "wp_rev", revMeta); }
 
       // Sanitise & split lead vs rest
       const clean = sanitiseWikipediaHTML(articleHTML, lang);
