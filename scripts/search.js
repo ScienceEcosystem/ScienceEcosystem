@@ -446,7 +446,10 @@ function buildFilter(){
 // (which already works fine) is unaffected.
 function extractProbableTitle(q) {
   const str = String(q || "").trim();
-  const m = str.match(/\((?:19|20)\d{2}[a-z]?\)\.?\s*(.+)/);
+  // "(2010) Title…" (author-year) or "…Pollock. 2010. Title…" (fisheries/
+  // ecology journals put the bare year between full stops).
+  const m = str.match(/\((?:19|20)\d{2}[a-z]?\)\.?\s*(.+)/)
+    || str.match(/(?:^|[\s.,])(?:19|20)\d{2}[a-z]?\.\s+(.+)/);
   if (!m) return null;
   const rest = m[1].trim();
   if (!rest) return null;
@@ -457,6 +460,49 @@ function extractProbableTitle(q) {
   const titleMatch = rest.match(/^(.{15,}?)\.\s/);
   const title = (titleMatch ? titleMatch[1] : rest.replace(/\.+$/, "")).trim();
   return title.length >= 10 ? title : null;
+}
+
+// A pasted reference-list entry: long, has a year, and has either author
+// lists (several commas) or volume/issue/page details. Plain title or
+// keyword searches never have a year AND these, so they're unaffected.
+function isCitationQuery(q) {
+  const s = String(q || "").trim();
+  if (s.length < 40 || !/\b(1[89]|20)\d{2}\b/.test(s)) return false;
+  const volPages = /\d+\s*\(\d+\)|\d+\s*[:,]\s*\d+\s*[-–]\s*\d+/.test(s);
+  return volPages || (s.match(/,/g) || []).length >= 2;
+}
+
+function titleWords(s) {
+  return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 3);
+}
+
+// Resolves a pasted citation to a DOI with Crossref's query.bibliographic,
+// which is built for exactly this (reference string → DOI). OpenAlex's
+// search= is not: confirmed live that it found none of three real
+// citations (Beechie 2010 BioScience, Sass 2023 NAJFM, Kline & Wood 1996)
+// while Crossref ranked each one first with a 2-3x score gap.
+// Only trusted when the top hit clearly beats the runner-up AND nearly all
+// of its title's words appear in the pasted text — otherwise returns ""
+// and the normal search runs.
+async function matchCitationDoi(q, signal) {
+  try {
+    const url = `https://api.crossref.org/works?rows=2&select=DOI,title,score`
+      + `&query.bibliographic=${encodeURIComponent(q)}&mailto=${OPENALEX_MAILTO}`;
+    const res = await fetch(url, { signal });
+    if (!res.ok) return "";
+    const [top, second] = (await res.json())?.message?.items || [];
+    if (!top?.DOI || !top.title?.[0] || top.score < 60) return "";
+    if (second && top.score < second.score * 1.5) return "";
+    const words = titleWords(top.title[0]);
+    const pasted = new Set(titleWords(q));
+    const found = words.filter(w => pasted.has(w)).length;
+    if (!words.length || found / words.length < 0.8) return "";
+    return top.DOI;
+  } catch (err) {
+    if (err.name === "AbortError") throw err;
+    return "";
+  }
 }
 
 function serverSortParam(){
@@ -1093,9 +1139,20 @@ async function runUnifiedSearch(){
   setBusy(true);
 
   try {
-    const doiOverride = advanced.doi || (isDoiQuery(query) ? extractDoi(query) : "");
+    let doiOverride = advanced.doi || (isDoiQuery(query) ? extractDoi(query) : "");
+    let citationMatched = false;
+    if (!doiOverride && isCitationQuery(query)) {
+      doiOverride = await matchCitationDoi(query, searchAbort.signal);
+      citationMatched = !!doiOverride;
+    }
+    let papers = doiOverride ? await fetchPaperByDoi(doiOverride, searchAbort.signal) : [];
+    // A Crossref match OpenAlex doesn't have falls through to normal search
+    if (citationMatched && !papers.length) doiOverride = "";
     if (doiOverride) {
-      const papers = await fetchPaperByDoi(doiOverride, searchAbort.signal);
+      lastPaperSearchError = null;
+      lastPaperSearchNotice = citationMatched
+        ? `Matched your citation to DOI ${doiOverride} via Crossref. Not the right paper? Search for just its title.`
+        : null;
       totalResults = papers.length;
       renderPapers(papers);
       // If the paper was found, show its authors in the sidebar
@@ -1121,7 +1178,7 @@ async function runUnifiedSearch(){
     renderAuthors(authors);
     currentAuthorIds = authors.map(a => a.id);
 
-    const papers = await fetchPapers(query, currentAuthorIds, currentPage, searchAbort.signal);
+    papers = await fetchPapers(query, currentAuthorIds, currentPage, searchAbort.signal);
     renderPapers(papers);
 
     // 2) The rest - sequential to avoid burst 429s
