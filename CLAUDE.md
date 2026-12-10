@@ -38,7 +38,8 @@ BUGS / QUICK FIXES
       <title>/description to crawlers (title is set client-side) — likely
       "Crawled – not indexed" once Google reads the sitemap; fixing needs
       server-side title/meta injection. Bing Webmaster Tools lost its
-      GSC-import verification — re-verify with meta tag/BingSiteAuth.xml.
+      GSC-import verification — re-verified via meta tag: msvalidate.01
+      added to index.html <head> (2026-12-10).
 
 - [x] Topic pages showing another topic's Wikipedia article (2026-12-09)
       — user switched topics: title changed, article text stayed the old
