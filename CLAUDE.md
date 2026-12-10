@@ -2,6 +2,9 @@ ScienceEcosystem — Development Notes
 Last updated: 2026-06-25
 =======================================================
 
+Toevoegen aan tools voor se:
+Synbiosys and turboveg
+
 Is there a way to connect to publishers pages to see how your current publications are doing or is this kept hidden and will we not be able to connect to these things? i mean like example the https://wiley.scienceconnect.io/dashboard which is very good and also has access to autor pages login.
 
 https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-commerciele-uitgevers-en-flippen-hun-tijdschriften?utm_medium=social&utm_source=app&utm_campaign=earned&utm_content=20261011&utm_term=app-ios&gift=xKa7B
@@ -9,6 +12,33 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 =======================================================
 BUGS / QUICK FIXES
 =======================================================
+
+- [x] Google Search Console: sitemap never read + sitemap cleanup
+      (2026-12-10) — user got a "Blocked by robots.txt" email. Checked:
+      robots.txt has never blocked anything (Jan 2026 "Disallow:" empty,
+      before that "Allow: /"); GSC's robots.txt report shows all 4 hosts
+      fetched OK at 129 bytes (= current file); Googlebot UA gets 200 on
+      robots/sitemap/pages; no noindex anywhere; only apex + www exist
+      (certspotter), www 301s to apex. The report itself: only 2 pages
+      "Blocked by robots.txt" + 2 "Page with redirect" (http/www — normal)
+      — URLs not yet checked. REAL problem: GSC Sitemaps shows
+      sitemap.xml submitted 20 Jan 2026, "Couldn't fetch", never read,
+      0 pages discovered — Google knows only ~9 pages of the site. The
+      sitemap itself serves fine (200, application/xml, valid, 553 URLs):
+      a stale GSC status; fix = remove + resubmit it in GSC (user action).
+      Cleaned before resubmitting: scripts/generate-sitemap.js now has an
+      EXCLUDED_PAGES set (admin, library, user-profile, settings*,
+      offline, reset-sw, pdf-viewer, living-paper, integrations, and the
+      id-less entity templates paper/topic/profile/journal/institute/
+      publisher/funders that only render "Loading…"). sitemap.xml filtered
+      in place (553 → 533) rather than regenerated, because local .env
+      points at the dev DB and would have replaced the production
+      paper/profile URLs. robots.txt: dropped the www Sitemap line (it
+      only redirects). OPEN: every paper.html?id= page ships the same
+      <title>/description to crawlers (title is set client-side) — likely
+      "Crawled – not indexed" once Google reads the sitemap; fixing needs
+      server-side title/meta injection. Bing Webmaster Tools lost its
+      GSC-import verification — re-verify with meta tag/BingSiteAuth.xml.
 
 - [x] Topic pages showing another topic's Wikipedia article (2026-12-09)
       — user switched topics: title changed, article text stayed the old

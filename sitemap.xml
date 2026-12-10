@@ -1,37 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://scienceecosystem.org/about.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/admin.html</loc><lastmod>2026-08-02</lastmod></url>
   <url><loc>https://scienceecosystem.org/business-plan.html</loc><lastmod>2026-08-02</lastmod></url>
   <url><loc>https://scienceecosystem.org/data-code.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/funders.html</loc><lastmod>2026-08-02</lastmod></url>
   <url><loc>https://scienceecosystem.org/</loc><lastmod>2026-08-02</lastmod><priority>1.0</priority></url>
-  <url><loc>https://scienceecosystem.org/institute.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/integrations.html</loc><lastmod>2026-08-02</lastmod></url>
   <url><loc>https://scienceecosystem.org/journal-finder.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/journal.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/library.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/living-paper.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/offline.html</loc><lastmod>2026-08-02</lastmod></url>
   <url><loc>https://scienceecosystem.org/open-science.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/paper.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/pdf-viewer.html</loc><lastmod>2026-08-02</lastmod></url>
   <url><loc>https://scienceecosystem.org/privacy.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/profile.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/publisher.html</loc><lastmod>2026-08-02</lastmod></url>
   <url><loc>https://scienceecosystem.org/research-tools.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/reset-sw.html</loc><lastmod>2026-08-02</lastmod></url>
   <url><loc>https://scienceecosystem.org/roadmap.html</loc><lastmod>2026-08-02</lastmod></url>
   <url><loc>https://scienceecosystem.org/search.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/settings-identity.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/settings-notifications.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/settings-privacy.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/settings-profile.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/settings.html</loc><lastmod>2026-08-02</lastmod></url>
   <url><loc>https://scienceecosystem.org/terms.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/topic.html</loc><lastmod>2026-08-02</lastmod></url>
   <url><loc>https://scienceecosystem.org/topics.html</loc><lastmod>2026-08-02</lastmod></url>
-  <url><loc>https://scienceecosystem.org/user-profile.html</loc><lastmod>2026-08-02</lastmod></url>
   <url><loc>https://scienceecosystem.org/paper.html?id=doi%3A10.1046%2Fj.1523-1739.1997.96073.x</loc><lastmod>2026-08-02</lastmod></url>
   <url><loc>https://scienceecosystem.org/paper.html?id=doi%3A10.1139%2Fz90-092</loc><lastmod>2026-08-02</lastmod></url>
   <url><loc>https://scienceecosystem.org/paper.html?id=doi%3A10.1080%2F00288330.2011.559661</loc><lastmod>2026-08-02</lastmod></url>

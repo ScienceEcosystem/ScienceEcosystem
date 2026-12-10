@@ -2,4 +2,3 @@ User-agent: *
 Disallow:
 
 Sitemap: https://scienceecosystem.org/sitemap.xml
-Sitemap: https://www.scienceecosystem.org/sitemap.xml

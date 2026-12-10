@@ -57,6 +57,20 @@ async function fetchDbUrls(domain) {
   }
 }
 
+// Root .html files that must not be in the sitemap: private/account pages,
+// utility pages, and entity templates that only show "Loading…" without an
+// ?id= (their real URLs come from fetchDbUrls above). Listing them made
+// Google crawl empty shells and login-only pages.
+const EXCLUDED_PAGES = new Set([
+  "admin.html", "library.html", "user-profile.html",
+  "settings.html", "settings-identity.html", "settings-notifications.html",
+  "settings-privacy.html", "settings-profile.html",
+  "offline.html", "reset-sw.html", "pdf-viewer.html", "living-paper.html",
+  "integrations.html",
+  "paper.html", "topic.html", "profile.html", "journal.html",
+  "institute.html", "publisher.html", "funders.html",
+]);
+
 async function main() {
   const root = process.cwd();
   const domain = "https://scienceecosystem.org/";
@@ -64,7 +78,7 @@ async function main() {
 
   const entries = await fs.readdir(root, { withFileTypes: true });
   const pages = entries
-    .filter((e) => e.isFile() && e.name.endsWith(".html"))
+    .filter((e) => e.isFile() && e.name.endsWith(".html") && !EXCLUDED_PAGES.has(e.name))
     .map((e) => e.name)
     .sort((a, b) => a.localeCompare(b));
 
