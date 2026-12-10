@@ -43,6 +43,15 @@ BUGS / QUICK FIXES
       unchanged; a made-up citation returns 0 (no false match). The two
       older DOI notes (Darnell bracket DOI, IPBES Zenodo DOI) already
       worked — fixed earlier in fetchPaperByDoi(); removed from the top.
+      Follow-up same day: title-less short refs ("Lodge et al. 1998
+      Australian Journal of Ecology 23:53-67") — Crossref's top hit was
+      right but scored ~40 and lost the gap test to untitled journal-
+      issue records. New second acceptance path, citationDetailsMatch():
+      first author's surname + year (issued or print) + volume + first
+      page all present in the query. Verified: Lodge resolves; same ref
+      with a wrong volume (24) and a vague "Smith et al. 2015 Ecology
+      96:1-12" do NOT match (normal search runs); full citations and the
+      made-up control unchanged.
 
 - [x] One citation pipeline for the whole site (2026-12-08) — user
       compared copies of the same paper (Hill et al. 2017, GEB) from the
@@ -108,9 +117,9 @@ BUGS / QUICK FIXES
       venue field to "Book title" for book chapters (new venueLabel(),
       also updates live when the type dropdown changes, and in the view
       grid) — venue is already where OpenAlex imports put a chapter's
-      book, so no new column or extra_fields key. Citation output follows:
+      book, so no new column or extra*fields key. Citation output follows:
       BibTeX @incollection now emits booktitle= (was journal=), APA gives
-      "In _Book_ (pp. x). Publisher.", RIS uses TY CHAP + T2/SP/PB.
+      "In \_Book* (pp. x). Publisher.", RIS uses TY CHAP + T2/SP/PB.
       Separately, the Authors placeholder said "Last, First; Last, First"
       but every import path stores "First Last, First Last", and the
       library table's surname column assumes that order — so typing as
