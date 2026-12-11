@@ -2,9 +2,6 @@ ScienceEcosystem — Development Notes
 Last updated: 2026-06-25
 =======================================================
 
-Toevoegen aan tools voor se:
-Synbiosys and turboveg
-
 Is there a way to connect to publishers pages to see how your current publications are doing or is this kept hidden and will we not be able to connect to these things? i mean like example the https://wiley.scienceconnect.io/dashboard which is very good and also has access to autor pages login.
 
 https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-commerciele-uitgevers-en-flippen-hun-tijdschriften?utm_medium=social&utm_source=app&utm_campaign=earned&utm_content=20261011&utm_term=app-ios&gift=xKa7B
@@ -12,6 +9,32 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 =======================================================
 BUGS / QUICK FIXES
 =======================================================
+
+- [x] Tool finder: SynBioSys + Turboveg added, placeholder links fixed
+      (2026-12-11) — user's note at the top of this file. Added to
+      Biodiversity & ecology (taxon Plants): SynBioSys (WUR, Dutch
+      vegetation information system, free Windows download) and Turboveg
+      (vegetation plot database; €500 licence but free for students/
+      universities/institutes without funding → "Freemium"). Checked the
+      whole catalog (scripts/check-tool-links.js): 10 tools only linked to
+      a DuckDuckGo search, never a real site. Fixed 8 with verified URLs
+      (Global Soil Biodiversity Atlas → ESDAC; "Global Soil Data Portal" →
+      SoilGrids (ISRIC); BioFresh → Freshwater Information Platform; iDiv
+      → idata.idiv.de; LTER → lternet.edu/using-lter-data; Ocean Data
+      Viewer → its successor Ocean+ Habitats (UNEP-WCMC); GLWD → HydroSHEDS
+      v2 page; "Global Water Quality Database" → GEMStat). Removed 2:
+      "Global Change Biology Data Portal" (no such portal found) and GWOS
+      (gwos.org now redirects to a gambling spam site). Also: EPA
+      Environmental Dataset Gateway is retired (404) → EPA Data hub;
+      PREDICTS link moved from predicts.org.uk (Cloudflare 522, origin
+      down) to its NHM project page — NOTE that page was also returning a
+      Cloudflare 530 on 2026-12-11 (worked an hour earlier), likely a
+      temporary NHM outage; recheck. Still 250 tools. Remaining checker
+      flags are bot-blocking 403/429s (GBIF, DOAJ, bioRxiv…) and hosts this
+      network couldn't reach (MODIS/NASA, Open Tree of Life, TreeBASE,
+      ScienceBase, INSPIRE, EcoData Retriever) — not verified dead; worth
+      a manual browser check. Verified in Chrome: "vegetation" search shows
+      Phenocam, SynBioSys, Turboveg.
 
 - [x] BibTeX and RIS in the Cite panel's style dropdown (2026-12-11) —
       user asked why BibTeX wasn't one of the dropdown choices (it was
