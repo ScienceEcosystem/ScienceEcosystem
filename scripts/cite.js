@@ -19,6 +19,11 @@
     ["ieee", "IEEE"],
     ["nature", "Nature"],
   ];
+  // Export formats sit in the same dropdown; they're written here, not by citeproc.
+  var FORMATS = [
+    ["bibtex", "BibTeX"],
+    ["ris", "RIS"],
+  ];
   var CUSTOM = "__custom__";
   var STYLE_KEY = "se_cite_style";
   var CUSTOM_KEY = "se_cite_custom_style";
@@ -329,9 +334,6 @@
     } catch (_) { /* fall through to plain text */ }
     try { await navigator.clipboard.writeText(text); return true; } catch (_) { return false; }
   }
-  async function copyText(text) {
-    try { await navigator.clipboard.writeText(text); return true; } catch (_) { return false; }
-  }
   function download(filename, content, mime) {
     var url = URL.createObjectURL(new Blob([content], { type: mime }));
     var a = document.createElement("a");
@@ -360,8 +362,13 @@
       '</div>' +
       '<label class="se-cite-style">Style ' +
         '<select class="input" data-cite="style">' +
+          '<optgroup label="Citation styles">' +
           STYLES.map(function (s) { return '<option value="' + s[0] + '">' + escapeHtml(s[1]) + '</option>'; }).join("") +
           '<option value="' + CUSTOM + '">Other style (Zotero style URL)…</option>' +
+          '</optgroup>' +
+          '<optgroup label="Reference manager formats">' +
+          FORMATS.map(function (s) { return '<option value="' + s[0] + '">' + escapeHtml(s[1]) + '</option>'; }).join("") +
+          '</optgroup>' +
         '</select>' +
       '</label>' +
       '<form class="se-cite-custom" data-cite="custom" hidden>' +
@@ -371,7 +378,6 @@
       '<div class="se-cite-preview" data-cite="preview" aria-live="polite"></div>' +
       '<div class="se-cite-actions">' +
         '<button type="button" class="btn btn-primary" data-cite="copy" disabled>Copy citation</button>' +
-        '<button type="button" class="btn btn-secondary" data-cite="copy-bib" disabled>Copy BibTeX</button>' +
         '<button type="button" class="btn btn-secondary" data-cite="dl-bib" disabled>↓ BibTeX</button>' +
         '<button type="button" class="btn btn-secondary" data-cite="dl-ris" disabled>↓ RIS</button>' +
       '</div>' +
@@ -400,7 +406,7 @@
   function setStatus(msg) { $p("status").textContent = msg || ""; }
   function setBusy(busy) {
     $p("copy").disabled = busy || !state.rendered;
-    ["copy-bib", "dl-bib", "dl-ris"].forEach(function (k) { $p(k).disabled = busy && !state.items; });
+    ["dl-bib", "dl-ris"].forEach(function (k) { $p(k).disabled = busy && !state.items; });
   }
 
   function trapFocus(e) {
@@ -427,12 +433,12 @@
       opener: opts.opener || document.activeElement,
       filename: opts.filename || (specs.length === 1 ? (plainTitle(specs[0].csl.title) || "citation").replace(/[^a-z0-9]+/gi, "_").slice(0, 40) : "bibliography"),
     };
-    $p("copy").textContent = specs.length === 1 ? "Copy citation" : "Copy bibliography";
     panel.querySelector("#seCiteTitle").textContent = opts.title || (specs.length === 1 ? "Cite this paper" : "Cite " + specs.length + " items");
     var style = load(STYLE_KEY) || "apa";
     var custom = load(CUSTOM_KEY);
     var sel = $p("style");
-    sel.value = style === CUSTOM && custom ? CUSTOM : (STYLES.some(function (s) { return s[0] === style; }) ? style : "apa");
+    var known = STYLES.concat(FORMATS).some(function (s) { return s[0] === style; });
+    sel.value = style === CUSTOM && custom ? CUSTOM : (known ? style : "apa");
     $p("custom").hidden = sel.value !== CUSTOM;
     $p("custom-url").value = custom || "";
     backdrop.hidden = false;
@@ -464,12 +470,37 @@
     renderStyle(v);
   }
 
+  function exportText(format, items) {
+    return format === "ris" ? toRIS(items) : toBibTeX(items);
+  }
+
   async function renderStyle(style) {
     if (!state || !style) return;
     var seq = ++state.seq;
     state.rendered = null;
     var preview = $p("preview");
     preview.classList.remove("is-error");
+    var format = FORMATS.some(function (f) { return f[0] === style; }) ? style : null;
+    $p("copy").textContent = format
+      ? "Copy " + (format === "ris" ? "RIS" : "BibTeX")
+      : (state.specs.length === 1 ? "Copy citation" : "Copy bibliography");
+    if (format) {
+      // BibTeX/RIS are plain text built from the resolved CSL-JSON. Resolve
+      // once (same Crossref lookup the styles use), then render locally.
+      if (!state.items) {
+        preview.textContent = "Loading…";
+        setBusy(true);
+        try { var resolved = await request(state.specs); if (state && seq === state.seq && !state.items) state.items = resolved.items; }
+        catch (_) { if (state && !state.items) state.items = state.specs.map(function (s) { return s.csl; }); }
+        if (!state || seq !== state.seq) return;
+      }
+      var text = exportText(format, state.items);
+      state.rendered = { html: null, text: text };
+      preview.innerHTML = '<pre class="se-cite-code">' + escapeHtml(text) + "</pre>";
+      setStatus("");
+      setBusy(false);
+      return;
+    }
     preview.textContent = state.specs.length > 1 ? "Formatting " + state.specs.length + " citations…" : "Formatting…";
     setStatus("");
     setBusy(true);
@@ -501,8 +532,6 @@
     if (kind === "copy" && state.rendered) {
       var ok = await copyRich(state.rendered.html, state.rendered.text);
       setStatus(ok ? "Copied." : "Couldn't access the clipboard.");
-    } else if (kind === "copy-bib" && state.items) {
-      setStatus((await copyText(toBibTeX(state.items))) ? "BibTeX copied." : "Couldn't access the clipboard.");
     } else if (kind === "dl-bib" && state.items) {
       download(state.filename + ".bib", toBibTeX(state.items), "application/x-bibtex");
     } else if (kind === "dl-ris" && state.items) {

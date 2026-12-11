@@ -2140,6 +2140,7 @@ body.annot-erase .pdf-annot { cursor: crosshair; }
 .se-cite-preview .csl-entry + .csl-entry{ margin-top:.55rem; }
 .se-cite-preview .csl-left-margin{ display:inline; }
 .se-cite-preview .csl-right-inline{ display:inline; }
+.se-cite-code{ margin:0; font:.8rem/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
 .se-cite-preview.is-error{ color:#b91c1c; background:#fef2f2; border-color:#fecaca; }
 .se-cite-actions{ display:flex; flex-wrap:wrap; gap:.4rem; }
 .se-cite-actions .btn{ font-size:.85rem; }

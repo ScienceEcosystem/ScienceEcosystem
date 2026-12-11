@@ -13,6 +13,21 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] BibTeX and RIS in the Cite panel's style dropdown (2026-12-11) —
+      user asked why BibTeX wasn't one of the dropdown choices (it was
+      only a separate "Copy BibTeX" button). scripts/cite.js: the
+      dropdown now has two groups, "Citation styles" (the 7 styles +
+      Zotero URL) and "Reference manager formats" (BibTeX, RIS); picking
+      one previews the text in a monospace box and the main button
+      becomes "Copy BibTeX"/"Copy RIS". Choice is remembered like the
+      styles. The separate Copy BibTeX button was removed (now redundant);
+      the ↓ BibTeX / ↓ RIS download buttons stay. Also answered: the key
+      Gillanders2005otolith (surname + year + first title word) is
+      deliberate — same scheme as Google Scholar, avoids two "Gillanders2005"
+      keys clashing; any unique key is valid BibTeX. Verified in Chrome on
+      10.1051/alr:2005033: BibTeX/RIS/APA preview + clipboard, remembered
+      choice after reload.
+
 - [x] Google Search Console: sitemap never read + sitemap cleanup
       (2026-12-10) — user got a "Blocked by robots.txt" email. Checked:
       robots.txt has never blocked anything (Jan 2026 "Disallow:" empty,
