@@ -43,6 +43,9 @@ BUGS / QUICK FIXES
       argus (unpinned, so it follows new synthesis versions), TreeBASE →
       /treebase-web/home.html (dropped the session id from the user's
       link). All four confirmed in Chrome.
+      BioFresh then pointed (per user) at its data portal/metadatabase:
+      data.freshwaterbiodiversity.eu/metadb/index.php (200), renamed
+      "BioFresh Data Portal".
 
 - [x] BibTeX and RIS in the Cite panel's style dropdown (2026-12-11) —
       user asked why BibTeX wasn't one of the dropdown choices (it was
