@@ -35,6 +35,14 @@ BUGS / QUICK FIXES
       ScienceBase, INSPIRE, EcoData Retriever) — not verified dead; worth
       a manual browser check. Verified in Chrome: "vegetation" search shows
       Phenocam, SynBioSys, Turboveg.
+      Follow-up 2026-12-12: user supplied working links for the
+      "couldn't reach" group. MODIS Web → MODIS (terra.nasa.gov instrument
+      page; modis.gsfc.nasa.gov no longer answers), MODIS Land Cover →
+      MCD12Q1 v061 product page (lpdaac.usgs.gov, redirects to NASA
+      Earthdata), Open Tree of Life → browse.opentreeoflife.org/opentree/
+      argus (unpinned, so it follows new synthesis versions), TreeBASE →
+      /treebase-web/home.html (dropped the session id from the user's
+      link). All four confirmed in Chrome.
 
 - [x] BibTeX and RIS in the Cite panel's style dropdown (2026-12-11) —
       user asked why BibTeX wasn't one of the dropdown choices (it was
