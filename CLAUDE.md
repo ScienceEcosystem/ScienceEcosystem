@@ -10,6 +10,46 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Reference Checker (2026-12-12) — reference-checker.html +
+      scripts/reference-checker.js + server/refcheck.js (POST
+      /api/references/check, ≤10 refs/request, 40 req/min/IP; the page
+      sends batches of 10, up to 300 refs). User noted many checkers exist
+      already, so it's framed as a workflow tool, not the site's hook:
+      paste a paper's reference list → verify → export (shared Cite
+      panel: any style/BibTeX/RIS) or "Add selected to library"
+      (/api/library/add-by-doi). Rule-based, no AI. Per reference: DOI in
+      text → Crossref /works/{doi} (OpenAlex for DataCite DOIs); title not
+      in the reference → "Check: DOI belongs to a different work".
+      Otherwise Crossref query.bibliographic with the search bar's rules
+      (details match = surname+year+volume+first page), plus a two-way
+      title fit (candidate words in ref AND ref's extracted title words in
+      candidate) so a one-word overlap can't pass; then OpenAlex
+      title.search (books/theses without DOI; short titles need exact
+      title + year). Choice book-review records (10.5860/choice) skipped —
+      they carry the reviewed book's title. Retractions from Crossref
+      "updated-by" (Retraction Watch); retracted items are never
+      pre-selected for export. All-caps Crossref names ("LODGE") fixed.
+      Splitting (auto / one per line / blank line): numbered lists,
+      blank-line blocks, or new-reference detection for APA/Harvard/
+      Vancouver/"Lodge et al. 1998" starts; PDF hyphenation re-joined.
+      Statuses: Found / Check / Not found (+ Retracted); "Not found" text
+      explicitly says books/grey literature are often missing — never
+      claims fake. Nothing stored (24h in-memory cache only).
+      ALSO FIXED: Crossref refuses concurrent requests from one client
+      (5 parallel → 1×200, 4×429). New server/crossref.js queues every
+      server-side Crossref call (one at a time, retries 429/503 with
+      Retry-After). cite.js's crossrefCsl now uses it too — before, a
+      multi-item Cite/export ran 6 in parallel and most silently fell
+      back to the less complete client metadata.
+      Linked from the Tools menu (19 pages), homepage chip + Library
+      feature card, sitemap.xml (in place, 534 URLs).
+      Verified: 16 test refs (APA/Harvard/Vancouver/short/books/1957/
+      1965/DOI mismatch/retracted/2 invented) → 14 correct, Allan &
+      Castillo 2nd ed. → "Check" (closest is the 3rd edition, honest);
+      splitter on 4 paste formats; Chrome end-to-end: example run,
+      filters, copy report, Cite panel BibTeX export, logged-out library
+      message, phone layout.
+
 - [x] Paper pages readable by Google and AI tools without JavaScript
       (2026-12-12) — fixes the OPEN item under the Search Console entry
       below. paper.html was filled in only by scripts/paper.js, so every

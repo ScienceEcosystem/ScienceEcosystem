@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reference Checker — verify a reference list | ScienceEcosystem</title>
+  <meta name="description" content="Paste a reference list and check every entry against Crossref and OpenAlex: real DOI, wrong DOI, retracted, or not found. Export the verified list as BibTeX, RIS or any citation style. Free, no account needed." />
+  <link rel="stylesheet" href="assets/fonts/fonts.css" />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="manifest" href="/manifest.json"/>
+  <meta name="theme-color" content="#0f172a"/>
+  <link rel="canonical" href="https://scienceecosystem.org/reference-checker.html" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <nav class="app-nav" role="navigation" aria-label="Primary">
+  <div class="nav-inner container">
+    <div class="logo">
+      <a href="index.html" aria-label="ScienceEcosystem Home">
+        <img src="assets/logos_se/logo_name.png" alt="ScienceEcosystem" />
+      </a>
+    </div>
+    <div class="nav-center">
+      <form class="nav-search" role="search" aria-label="Site search" onsubmit="handleSearch('searchInput'); return false;">
+        <label class="visually-hidden" for="searchInput">Search</label>
+        <input id="searchInput" class="input input-pill" type="text" placeholder="Search..." onkeydown="if(event.key==='Enter') handleSearch('searchInput')"/>
+      </form>
+    </div>
+    <div class="nav-right">
+      <a class="nav-link" href="about.html">About</a>
+      <div class="nav-dropdown">
+        <button class="nav-link nav-dropdown-toggle" type="button" aria-haspopup="true" aria-expanded="false">Tools<span class="nav-chevron">▾</span></button>
+        <div class="nav-dropdown-menu">
+          <a class="nav-dropdown-item" href="journal-finder.html">Journal finder</a>
+          <a class="nav-dropdown-item" href="research-tools.html">Tools finder</a>
+          <a class="nav-dropdown-item" href="reference-checker.html">Reference checker</a>
+        </div>
+      </div>
+      <a id="profileLink" class="nav-link" href="user-profile.html" style="display:none;"></a>
+      <a id="orcidLoginBtn" class="btn btn-orcid" href="/auth/orcid/login" aria-label="Login with ORCID" style="display:inline-flex;">
+        <span>Login with</span>
+        <img class="orcid-icon" src="assets/logos/orcid.png" alt="ORCID" />
+      </a>
+      <button id="logoutBtn" class="btn" style="display:none;">Logout</button>
+    </div>
+  </div>
+  </nav>
+
+  <main id="main" class="container">
+    <header class="page-header hero">
+      <h1>Reference Checker</h1>
+      <p class="lead">Paste a reference list. Every entry is looked up in Crossref and OpenAlex, so you can see which references are real, which have a wrong DOI or year, which were retracted, and which can't be found. Then export the checked list or add it to your library.</p>
+    </header>
+
+    <section class="panel rc-input">
+      <label for="rcText" class="rc-label">Your references</label>
+      <textarea id="rcText" class="input rc-text" rows="10" spellcheck="false"
+        placeholder="Paste a reference list in any style (APA, Harvard, Vancouver, journal style…). One reference per line or paragraph; numbered lists and text copied from a PDF work too."></textarea>
+      <div class="rc-controls">
+        <label class="rc-split">Split into references:
+          <select id="rcSplit" class="input">
+            <option value="auto">Automatically</option>
+            <option value="line">One per line</option>
+            <option value="blank">Blank line between references</option>
+          </select>
+        </label>
+        <span class="rc-spacer"></span>
+        <button type="button" class="btn btn-secondary" id="rcExample">Try an example</button>
+        <button type="button" class="btn btn-primary" id="rcRun">Check references</button>
+      </div>
+      <p class="muted rc-note">Free, no account needed. Your references are sent to our server to look them up in Crossref and OpenAlex, and are not stored. Up to 300 references at a time.</p>
+    </section>
+
+    <section class="panel rc-results" id="rcResults" hidden>
+      <div class="rc-progress" id="rcProgress" role="status" aria-live="polite"></div>
+      <div class="rc-summary" id="rcSummary"></div>
+      <div class="rc-toolbar" id="rcToolbar" hidden>
+        <div class="rc-filters" role="tablist" aria-label="Filter results">
+          <button type="button" class="tab-btn active" data-filter="all">All</button>
+          <button type="button" class="tab-btn" data-filter="problems">Needs attention</button>
+          <button type="button" class="tab-btn" data-filter="found">Found</button>
+        </div>
+        <span class="rc-spacer"></span>
+        <button type="button" class="btn btn-secondary" id="rcCopyReport">Copy report</button>
+        <button type="button" class="btn btn-secondary" id="rcAddLibrary">Add selected to library</button>
+        <button type="button" class="btn btn-primary" id="rcCite">Cite / export selected</button>
+      </div>
+      <p class="muted rc-sel-note" id="rcSelNote"></p>
+      <ol class="rc-list" id="rcList"></ol>
+    </section>
+
+    <section class="panel rc-help">
+      <h2>What the results mean</h2>
+      <ul>
+        <li><strong class="rc-k rc-k-found">Found</strong> — matched to a real record. The checked title, authors, journal and DOI are shown so you can confirm it.</li>
+        <li><strong class="rc-k rc-k-check">Check</strong> — something doesn't line up: the DOI belongs to a different work, or the closest record has a different title, year or edition. Compare the two.</li>
+        <li><strong class="rc-k rc-k-notfound">Not found</strong> — not in Crossref or OpenAlex. Books, reports, theses and older papers are often missing there, so this is not proof that a reference is fake; but a journal article that can't be found anywhere deserves a closer look. AI tools are known to invent references like this.</li>
+        <li><strong class="rc-k rc-k-retracted">Retracted</strong> — the publisher has retracted this paper (from Crossref and Retraction Watch data).</li>
+      </ul>
+      <p class="muted">Matching is rule-based (no AI): titles, authors, years, volumes and pages are compared directly, so every result shows the record it was matched to.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>&copy; <span class="js-year"></span> ScienceEcosystem. All rights reserved.</p>
+      <p><a class="footer-link" href="mailto:info@scienceecosystem.org">info@scienceecosystem.org</a> &nbsp;·&nbsp; <a class="footer-link" href="privacy.html">Privacy policy</a> &nbsp;·&nbsp; <a class="footer-link" href="terms.html">Terms of service</a></p>
+      <p class="footer-tagline">Open science, reimagined, for researchers, by researchers.</p>
+    </div>
+  </footer>
+
+  <script src="scripts/search.js" defer></script>
+  <script src="scripts/cite.js" defer></script>
+  <script src="scripts/components.js" defer></script>
+  <script src="scripts/session.js" defer></script>
+  <script src="scripts/reference-checker.js" defer></script>
+  <script src="scripts/year.js" defer></script>
+</body>
+</html>

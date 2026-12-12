@@ -18,6 +18,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import CSL from "citeproc";
+import { crossrefFetch } from "./crossref.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CSL_DIR = path.join(__dirname, "../assets/csl");
@@ -192,9 +193,9 @@ async function crossrefCsl(doi) {
   if (cached && cached.expiresAt > Date.now()) return cached.value;
   let value = null;
   try {
-    const r = await fetch(
-      `https://api.crossref.org/works/${encodeURIComponent(key)}/transform/application/vnd.citationstyles.csl+json?mailto=info@scienceecosystem.org`,
-      { signal: AbortSignal.timeout(8000) }
+    const r = await crossrefFetch(
+      `https://api.crossref.org/works/${encodeURIComponent(key)}/transform/application/vnd.citationstyles.csl+json`,
+      { timeoutMs: 8000 }
     );
     if (r.ok) {
       const raw = await r.json();

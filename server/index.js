@@ -25,6 +25,7 @@ const { Pool } = pkg;
 const fsp = fs.promises;
 import paperRoutes from "../routes/paper.js";
 import citeRoutes, { citeDoi, CiteError } from "./cite.js";
+import refcheckRoutes from "./refcheck.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1802,6 +1803,7 @@ app.get("/health", (_req, res) => res.type("text").send("ok"));
 // These run before route handlers so limits apply to all matching paths.
 app.use("/api/paper/",      rateLimiter(60_000, 60));   // 60 req/min per IP
 app.use("/api/cite",        rateLimiter(60_000, 60));
+app.use("/api/references/", rateLimiter(60_000, 40));  // reference checker: 10 refs per request
 app.use("/api/profile/",    rateLimiter(60_000, 60));
 app.use("/api/topic/",      rateLimiter(60_000, 20));
 // journal-finder.html's default curated view alone renders 40+ journal
@@ -1911,6 +1913,7 @@ setInterval(() => {
 
 app.use(paperRoutes);
 app.use(citeRoutes);
+app.use(refcheckRoutes);
 
 app.get("/api/journal/integrity/clear-cache", (_req, res) => {
   clearJournalIntegrityCache();
