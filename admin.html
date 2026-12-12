@@ -311,7 +311,7 @@ function renderLineChart(svgId, daily, W) {
   const labelEvery = n <= 30 ? 4 : n <= 90 ? 14 : n <= 180 ? 28 : 60;
   pts.forEach((p, i) => {
     if (i === 0 || i === n - 1 || i % labelEvery === 0)
-      xLabels += `<text x="${p.x}" y="${H-4}" text-anchor="middle" fill="#94a3b8" font-size="9">${p.day.slice(0, n > 365 ? 7 : 5)}</text>`;
+      xLabels += `<text x="${p.x}" y="${H-4}" text-anchor="middle" fill="#94a3b8" font-size="9">${n > 365 ? p.day.slice(0, 7) : p.day.slice(5)}</text>`;
   });
   svg.innerHTML =
     `<defs><linearGradient id="aG" x1="0" y1="0" x2="0" y2="1">
@@ -320,7 +320,8 @@ function renderLineChart(svgId, daily, W) {
     </linearGradient></defs>`
     + grid + xLabels
     + `<path d="${area}" fill="url(#aG)"/>`
-    + `<path d="${line}" fill="none" stroke="#0284c7" stroke-width="2" stroke-linejoin="round"/>`;
+    + `<path d="${line}" fill="none" stroke="#0284c7" stroke-width="2" stroke-linejoin="round"/>`
+    + pts.map(p => `<circle cx="${p.x}" cy="${p.y}" r="${n <= 90 ? 3 : 1.5}" fill="#0284c7"><title>${p.day}: ${p.hits} views</title></circle>`).join("");
 }
 
 function renderLibDistrib(d) {

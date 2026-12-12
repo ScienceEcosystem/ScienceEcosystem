@@ -10,6 +10,18 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Admin traffic chart: every date label read "2026-" (2026-12-12) —
+      renderLineChart() in admin.html cut the day string 'YYYY-MM-DD'
+      with slice(0, 5), i.e. the year + dash. Now shows MM-DD (YYYY-MM for
+      ranges over a year), and each point has a hover tooltip with the
+      exact date and views. NOTE for analytics work: page_hits counts
+      every HTML GET server-side, including search-engine crawlers (no
+      user-agent filtering), and drops the query string — so all paper
+      pages count as one "/paper" row; no unique visitors, referrers or
+      searches are recorded. privacy.html currently promises "We do not
+      log ... page views" and "Your searches ... leave no record on our
+      servers" — any richer analytics needs that text updated first.
+
 - [x] Tool finder: SynBioSys + Turboveg added, placeholder links fixed
       (2026-12-11) — user's note at the top of this file. Added to
       Biodiversity & ecology (taxon Plants): SynBioSys (WUR, Dutch
