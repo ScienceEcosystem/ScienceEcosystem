@@ -2230,6 +2230,142 @@ app.use("/ocr/js",   express.static(path.join(__dirname, "..", "node_modules", "
 app.use("/ocr/core", express.static(path.join(__dirname, "..", "node_modules", "tesseract.js-core"), OCR_STATIC_OPTS));
 app.use("/ocr/lang", express.static(path.join(__dirname, "..", "node_modules", "@tesseract.js-data", "eng", "4.0.0_best_int"), OCR_STATIC_OPTS));
 
+// ── Paper pages readable without JavaScript (Google, Bing, AI search) ───────
+// paper.html is filled in by scripts/paper.js in the browser, so a crawler
+// that doesn't run JavaScript (most AI crawlers; Google often defers it) saw
+// the same "Research Paper | ScienceEcosystem" title and "Loading paper…"
+// text on every paper. This route looks the work up on OpenAlex (cached,
+// short timeout) and writes its title, description, canonical URL, Google
+// Scholar citation_* tags (also read by Zotero's connector), schema.org
+// JSON-LD and a plain header + abstract into the page before sending it.
+// paper.js still renders the full page and replaces those blocks as before.
+// If OpenAlex is slow or down, the untouched template goes out — never a
+// broken page.
+const SITE_ORIGIN = "https://scienceecosystem.org";
+const PAPER_META_CACHE = new Map();
+const PAPER_META_TTL_MS = 24 * 60 * 60 * 1000;
+const PAPER_META_MAX = 5000;
+const PAPER_META_TIMEOUT_MS = 2500;
+const PAPER_META_FIELDS = "id,doi,display_name,publication_year,publication_date,authorships,primary_location,biblio,abstract_inverted_index,type,language";
+
+function paperIdForOpenAlex(raw) {
+  let s = String(raw || "").trim();
+  if (!s) return "";
+  if (s.includes("openalex.org/")) s = s.split("/").filter(Boolean).pop();
+  const doi = s.match(/10\.\d{4,9}\/\S+/i);
+  if (doi) return "doi:" + doi[0].replace(/[">)\]]+$/g, "");
+  return /^W\d+$/i.test(s) ? s.toUpperCase() : "";
+}
+
+async function getWorkForMeta(id) {
+  const hit = PAPER_META_CACHE.get(id);
+  if (hit && hit.expiresAt > Date.now()) return hit.value;
+  const qs = new URLSearchParams({ select: PAPER_META_FIELDS, mailto: OPENALEX_MAILTO });
+  if (OPENALEX_API_KEY) qs.set("api_key", OPENALEX_API_KEY);
+  const r = await fetchWithTimeout(`${OPENALEX}/works/${encodeURIComponent(id)}?${qs}`,
+    { headers: { Accept: "application/json" } }, PAPER_META_TIMEOUT_MS);
+  let value;
+  if (r.status === 404) value = { notFound: true };
+  else if (!r.ok) throw new Error("OpenAlex " + r.status);
+  else value = { work: await r.json() };
+  if (PAPER_META_CACHE.size >= PAPER_META_MAX) PAPER_META_CACHE.delete(PAPER_META_CACHE.keys().next().value);
+  PAPER_META_CACHE.set(id, { value, expiresAt: Date.now() + PAPER_META_TTL_MS });
+  return value;
+}
+
+function htmlEsc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function plainText(s) { return String(s || "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim(); }
+function clip(s, n) { s = plainText(s); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : s; }
+
+function paperHeadAndBody(work) {
+  const title = plainText(work.display_name) || "Untitled";
+  const doi = work.doi ? String(work.doi).replace(/^https?:\/\/(dx\.)?doi\.org\//i, "") : "";
+  const idTail = String(work.id || "").split("/").pop();
+  const canonical = `${SITE_ORIGIN}/paper.html?id=${encodeURIComponent(doi ? "doi:" + doi : idTail)}`;
+  const authors = (work.authorships || []).map(a => a?.author?.display_name).filter(Boolean);
+  const venue = work.primary_location?.source?.display_name || "";
+  const year = work.publication_year || "";
+  const abstract = work.abstract_inverted_index ? plainText(invertAbstract(work.abstract_inverted_index)) : "";
+  const byline = [authors.length > 3 ? authors.slice(0, 3).join(", ") + " et al." : authors.join(", "),
+    venue, year].filter(Boolean).join(" · ");
+  const description = abstract ? clip(abstract, 300) : clip(`${title}. ${byline}.`, 300);
+  const b = work.biblio || {};
+
+  const meta = [
+    `<title>${htmlEsc(clip(title, 150))} | ScienceEcosystem</title>`,
+    `<meta name="description" content="${htmlEsc(description)}" />`,
+    `<link rel="canonical" href="${htmlEsc(canonical)}" />`,
+    `<meta property="og:type" content="article" />`,
+    `<meta property="og:site_name" content="ScienceEcosystem" />`,
+    `<meta property="og:title" content="${htmlEsc(title)}" />`,
+    `<meta property="og:description" content="${htmlEsc(description)}" />`,
+    `<meta property="og:url" content="${htmlEsc(canonical)}" />`,
+    `<meta name="twitter:card" content="summary" />`,
+    `<meta name="citation_title" content="${htmlEsc(title)}" />`,
+    ...authors.slice(0, 100).map(a => `<meta name="citation_author" content="${htmlEsc(a)}" />`),
+    work.publication_date ? `<meta name="citation_publication_date" content="${htmlEsc(String(work.publication_date).replace(/-/g, "/"))}" />` : "",
+    venue ? `<meta name="citation_journal_title" content="${htmlEsc(venue)}" />` : "",
+    b.volume ? `<meta name="citation_volume" content="${htmlEsc(b.volume)}" />` : "",
+    b.issue ? `<meta name="citation_issue" content="${htmlEsc(b.issue)}" />` : "",
+    b.first_page ? `<meta name="citation_firstpage" content="${htmlEsc(b.first_page)}" />` : "",
+    b.last_page ? `<meta name="citation_lastpage" content="${htmlEsc(b.last_page)}" />` : "",
+    doi ? `<meta name="citation_doi" content="${htmlEsc(doi)}" />` : "",
+  ].filter(Boolean);
+
+  const ld = {
+    "@context": "https://schema.org",
+    "@type": "ScholarlyArticle",
+    headline: clip(title, 110),
+    name: title,
+    url: canonical,
+    author: authors.slice(0, 50).map(n => ({ "@type": "Person", name: n })),
+  };
+  if (work.publication_date) ld.datePublished = work.publication_date;
+  if (venue) ld.isPartOf = { "@type": "Periodical", name: venue };
+  if (abstract) ld.abstract = clip(abstract, 5000);
+  if (doi) { ld.sameAs = "https://doi.org/" + doi; ld.identifier = { "@type": "PropertyValue", propertyID: "DOI", value: doi }; }
+  if (work.language) ld.inLanguage = work.language;
+  meta.push(`<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</script>`);
+
+  const header = `<h1 class="paper-title">${htmlEsc(title)}</h1>`
+    + (byline ? `<p class="muted">${htmlEsc(byline)}</p>` : "")
+    + (doi ? `<p class="muted">DOI: <a href="https://doi.org/${htmlEsc(doi)}" rel="noopener">${htmlEsc(doi)}</a></p>` : "");
+  const abstractHtml = abstract ? `<h2>Abstract</h2><p>${htmlEsc(abstract)}</p>` : "";
+  return { meta: meta.join("\n  "), header, abstractHtml };
+}
+
+function fillPaperTemplate(tpl, parts, opts) {
+  let html = tpl;
+  if (parts) {
+    html = html
+      .replace(/<title>[\s\S]*?<\/title>\s*<meta name="description"[^>]*>/, parts.meta)
+      .replace('<div id="paperHeaderMain">Loading paper…</div>', `<div id="paperHeaderMain">${parts.header}</div>`)
+      .replace('<section class="paper-section" id="abstractBlock"></section>',
+        `<section class="paper-section" id="abstractBlock">${parts.abstractHtml}</section>`);
+  }
+  if (opts && opts.noindex) html = html.replace("</head>", '<meta name="robots" content="noindex" />\n</head>');
+  return html;
+}
+
+app.get(["/paper", "/paper.html"], async (req, res, next) => {
+  let tpl;
+  try { tpl = await fsp.readFile(path.join(staticRoot, "paper.html"), "utf8"); }
+  catch (_) { return next(); }
+  res.set("Cache-Control", "no-cache");
+  res.type("html");
+  const id = paperIdForOpenAlex(req.query.id);
+  if (!id) return res.send(fillPaperTemplate(tpl, null, { noindex: true }));
+  try {
+    const got = await getWorkForMeta(id);
+    if (got.notFound) return res.status(404).send(fillPaperTemplate(tpl, null, { noindex: true }));
+    return res.send(fillPaperTemplate(tpl, paperHeadAndBody(got.work)));
+  } catch (e) {
+    return res.send(tpl); // OpenAlex slow/down: plain page, paper.js still renders it
+  }
+});
+
 app.use(express.static(staticRoot, {
   extensions: ["html"],
   setHeaders(res, filePath) {

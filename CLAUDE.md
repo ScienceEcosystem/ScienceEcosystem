@@ -10,6 +10,29 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Paper pages readable by Google and AI tools without JavaScript
+      (2026-12-12) — fixes the OPEN item under the Search Console entry
+      below. paper.html was filled in only by scripts/paper.js, so every
+      paper looked identical to crawlers ("Research Paper |
+      ScienceEcosystem", "Loading paper…"); most AI crawlers don't run JS
+      at all. New route in server/index.js (app.get(["/paper",
+      "/paper.html"]), registered before express.static): looks the work
+      up on OpenAlex (select= only the needed fields, 2.5s timeout, 24h
+      in-memory cache, max 5000) and writes into the template: real
+      <title> + description (abstract, 300 chars), canonical URL
+      (doi: form when the work has a DOI — same encoding as sitemap.xml —
+      else the W id), Open Graph tags, Google Scholar citation_* tags
+      (also what Zotero's browser connector reads), schema.org
+      ScholarlyArticle JSON-LD, and a plain header (title, authors ·
+      journal · year, DOI) + abstract inside #paperHeaderMain /
+      #abstractBlock. paper.js replaces those blocks exactly as before.
+      No id → noindex; OpenAlex 404 → HTTP 404 + noindex; OpenAlex slow/
+      down → the untouched template (page still works). Side benefit: the
+      title appears instantly instead of "Loading paper…". Verified
+      locally: DOI and W ids, /paper alias, no/bad id, HTML-injection id;
+      Chrome full render unchanged with no errors; JS-disabled view shows
+      title/authors/DOI/abstract.
+
 - [x] Admin traffic chart: every date label read "2026-" (2026-12-12) —
       renderLineChart() in admin.html cut the day string 'YYYY-MM-DD'
       with slice(0, 5), i.e. the year + dash. Now shows MM-DD (YYYY-MM for
@@ -95,7 +118,7 @@ BUGS / QUICK FIXES
       in place (553 → 533) rather than regenerated, because local .env
       points at the dev DB and would have replaced the production
       paper/profile URLs. robots.txt: dropped the www Sitemap line (it
-      only redirects). OPEN: every paper.html?id= page ships the same
+      only redirects). [FIXED 2026-12-12, see above] Was OPEN: every paper.html?id= page ships the same
       <title>/description to crawlers (title is set client-side) — likely
       "Crawled – not indexed" once Google reads the sitemap; fixing needs
       server-side title/meta injection. Bing Webmaster Tools lost its
