@@ -2146,18 +2146,31 @@
     }
   }
 
+  // Topics with no OpenAlex concept (countries, places, many Wikipedia
+  // links — OpenAlex's legacy Concepts list is an academic-subject
+  // taxonomy) used to show no papers, authors or trend at all. For those,
+  // fall back to works that mention the topic name in title/abstract.
+  let stubSearchName = "";
+  function worksFilterFor(conceptIdTail) {
+    if (conceptIdTail) return `concepts.id:${conceptIdTail}`;
+    const q = stubSearchName.replace(/[,:|]/g, " ").replace(/\s+/g, " ").trim();
+    return q ? `title_and_abstract.search:${q}` : "";
+  }
+
   async function loadTopPapers(conceptIdTail) {
-    if (!conceptIdTail) { papersCards.innerHTML = '<p class="muted">No papers found.</p>'; return; }
+    const worksFilter = worksFilterFor(conceptIdTail);
+    if (!worksFilter) { papersCards.innerHTML = '<p class="muted">No papers found.</p>'; return; }
     const sortSel = $("topicSort");
     const orderSel = $("topicOrder");
     const sortField = (sortSel && sortSel.value === "date") ? "publication_year" : "cited_by_count";
     const dir = (orderSel && orderSel.value === "asc") ? "asc" : "desc";
     try {
-      const data = await fetchOpenAlexJSON(`${API_OA}/works?filter=concepts.id:${encodeURIComponent(conceptIdTail)}&sort=${sortField}:${dir}&per_page=12`);
+      const data = await fetchOpenAlexJSON(`${API_OA}/works?filter=${encodeURIComponent(worksFilter)}&sort=${sortField}:${dir}&per_page=12`);
       const works = Array.isArray(data.results) ? data.results : [];
       if (!works.length) { papersCards.innerHTML = '<p class="muted">No papers found.</p>'; return; }
+      const note = conceptIdTail ? "" : `<p class="muted" style="margin:0 0 .5rem;">Papers that mention “${escapeHtml(stubSearchName)}” in their title or abstract.</p>`;
       if (window.SE?.components?.renderPaperCard) {
-        papersCards.innerHTML = works.map((w) => SE.components.renderPaperCard(w, { compact: true })).join("");
+        papersCards.innerHTML = note + works.map((w) => SE.components.renderPaperCard(w, { compact: true })).join("");
         if (SE.components.enhancePaperCards) SE.components.enhancePaperCards(papersCards);
       } else {
         papersCards.innerHTML = `<ul class="list-reset">${works.map((w) =>
@@ -2168,7 +2181,7 @@
   }
 
   async function loadTopAuthors(conceptIdTail) {
-    if (!conceptIdTail) { if (topicPeople) topicPeople.innerHTML = '<li class="muted">No people listed</li>'; return; }
+    if (!conceptIdTail) { await loadTopAuthorsByMention(); return; }
     try {
       const u = new URL(`${API_OA}/authors`);
       u.searchParams.set("filter", `x_concepts.id:${conceptIdTail}`);
@@ -2186,6 +2199,22 @@
           <span class="badge" title="Total citations">${cits.toLocaleString()}</span>
         </li>`;
       }).join("");
+    } catch (_) { topicPeople.innerHTML = '<li class="muted">No people listed</li>'; }
+  }
+
+  // Stub topics: most frequent authors among papers mentioning the name.
+  async function loadTopAuthorsByMention() {
+    if (!topicPeople) return;
+    const worksFilter = worksFilterFor("");
+    if (!worksFilter) { topicPeople.innerHTML = '<li class="muted">No people listed</li>'; return; }
+    try {
+      const data = await fetchOpenAlexJSON(`${API_OA}/works?filter=${encodeURIComponent(worksFilter)}&group_by=authorships.author.id&per_page=10`);
+      const groups = (Array.isArray(data.group_by) ? data.group_by : []).filter(g => g.key && g.key_display_name).slice(0, 10);
+      if (!groups.length) { topicPeople.innerHTML = '<li class="muted">No people listed</li>'; return; }
+      topicPeople.innerHTML = groups.map(g => `<li class="list-item list-card" style="display:flex;justify-content:space-between;align-items:center;">
+          <a href="profile.html?id=${encodeURIComponent(tail(g.key))}">${escapeHtml(g.key_display_name)}</a>
+          <span class="badge" title="Papers mentioning this topic">${Number(g.count || 0).toLocaleString()}</span>
+        </li>`).join("");
     } catch (_) { topicPeople.innerHTML = '<li class="muted">No people listed</li>'; }
   }
 
@@ -2234,9 +2263,10 @@
     `;
   }
   async function loadTrend(conceptIdTail){
-    if (!conceptIdTail) return;
+    const worksFilter = worksFilterFor(conceptIdTail);
+    if (!worksFilter) return;
     try{
-      const url = `${API_OA}/works?filter=concepts.id:${encodeURIComponent(conceptIdTail)}&group_by=publication_year&per_page=200`;
+      const url = `${API_OA}/works?filter=${encodeURIComponent(worksFilter)}&group_by=publication_year&per_page=200`;
       const data = await fetchOpenAlexJSON(url);
       const byYear = Array.isArray(data.group_by) ? data.group_by.map(g => ({ year: Number(g.key), count: g.count })) : [];
       byYear.sort((a,b)=>a.year-b.year);
@@ -2521,7 +2551,7 @@
       if (!topicCache) cacheWrite(idTail, "concept", topic);
       // If stub was returned (no OpenAlex concept found), clear idTail so all
       // downstream OpenAlex API calls skip gracefully instead of sending invalid queries
-      if (!topic.id) idTail = "";
+      if (!topic.id) { idTail = ""; stubSearchName = (topic.display_name || "").trim(); }
 
       const lang = detectWikiLangFromTopic(topic);
       document.title = `${topic.display_name} | Topic | ScienceEcosystem`;

@@ -2,6 +2,8 @@ ScienceEcosystem — Development Notes
 Last updated: 2026-06-25
 =======================================================
 
+check the info that can be added by refrences as feel like many things are still missing like pages of a book or location. do exactly as zotero does
+
 Is there a way to connect to publishers pages to see how your current publications are doing or is this kept hidden and will we not be able to connect to these things? i mean like example the https://wiley.scienceconnect.io/dashboard which is very good and also has access to autor pages login.
 
 https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-commerciele-uitgevers-en-flippen-hun-tijdschriften?utm_medium=social&utm_source=app&utm_campaign=earned&utm_content=20261011&utm_term=app-ios&gift=xKa7B
@@ -9,6 +11,41 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 =======================================================
 BUGS / QUICK FIXES
 =======================================================
+
+- [x] Paper/topic page gaps: PDF chips, citation sentences, place topics
+      (2026-12-12) — three gaps found in the site walkthrough.
+      1) Long reference lists lost their PDF chips: enhancePaperCards()
+      (scripts/components.js) fired Unpaywall + /api/paper/oa for every
+      card at once, so 100-200 cards blew the 60/min /api/paper/ limit
+      and the 429s were cached as "no PDF". Now: cards are looked up when
+      they scroll near view (IntersectionObserver, 600px margin), 3 at a
+      time, Unpaywall first and the server resolver only if that found no
+      PDF, and a 429 pauses the queue 15s and retries instead of being
+      cached. /api/paper/oa has its own 240/min bucket (server/index.js),
+      so it can't lock out the other paper endpoints. Also fixed: lists
+      that re-render (References/Cited-by sort and filter) called
+      enhancePaperCards again on the same element and stacked a second
+      "Show more" listener — the abstract toggled open and shut again.
+      Verified locally: 10.1016/j.scitotenv.2020.143826 → 154 PDF chips,
+      0 × 429 (only 9 resolver calls needed), toggle works after re-sort.
+      2) "How this paper is being cited" was empty: tested Semantic
+      Scholar directly — the same /citations request got 429 WITH our key
+      and 200 WITHOUT it, so the key's own quota is the problem, not S2.
+      s2FetchJson (routes/paper.js) now retries a keyed 429/403 once
+      anonymously and skips the key for 10 min. DOIs go straight into the
+      citations path (DOI:…) — one request instead of two. A failed S2
+      call is cached 10 min instead of 6 h. Same paper: 0 → 59 genuine
+      citation sentences. TODO for the user: the key itself is still
+      broken — ask Semantic Scholar about it (or drop it; anonymous works).
+      3) Topic pages "resolving to the wrong topic" (Japan → Japanese
+      encephalitis) was already fixed by the name check in
+      fetchConceptByIdOrSearch — re-tested live: Japan/Chile/Turkey/
+      Australia show the right article. Remaining gap: such topics (no
+      OpenAlex concept — countries, places) showed no papers, authors or
+      trend. Now they use works mentioning the name in title/abstract
+      (title_and_abstract.search), labelled as such; authors via
+      group_by=authorships.author.id. Concept topics unchanged (Ecology
+      checked). topic.js → v6.7, service worker → se-v18.
 
 - [x] Reference Checker (2026-12-12) — reference-checker.html +
       scripts/reference-checker.js + server/refcheck.js (POST
@@ -61,7 +98,7 @@ BUGS / QUICK FIXES
       in-memory cache, max 5000) and writes into the template: real
       <title> + description (abstract, 300 chars), canonical URL
       (doi: form when the work has a DOI — same encoding as sitemap.xml —
-      else the W id), Open Graph tags, Google Scholar citation_* tags
+      else the W id), Open Graph tags, Google Scholar citation\_\* tags
       (also what Zotero's browser connector reads), schema.org
       ScholarlyArticle JSON-LD, and a plain header (title, authors ·
       journal · year, DOI) + abstract inside #paperHeaderMain /
@@ -151,7 +188,7 @@ BUGS / QUICK FIXES
       sitemap itself serves fine (200, application/xml, valid, 553 URLs):
       a stale GSC status; fix = remove + resubmit it in GSC (user action).
       Cleaned before resubmitting: scripts/generate-sitemap.js now has an
-      EXCLUDED_PAGES set (admin, library, user-profile, settings*,
+      EXCLUDED_PAGES set (admin, library, user-profile, settings\*,
       offline, reset-sw, pdf-viewer, living-paper, integrations, and the
       id-less entity templates paper/topic/profile/journal/institute/
       publisher/funders that only render "Loading…"). sitemap.xml filtered

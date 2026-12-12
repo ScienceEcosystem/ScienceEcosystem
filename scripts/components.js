@@ -102,15 +102,19 @@
   }
 
   // ---------- OA Resolver (server-side aggregation) ----------
+  // Returns the resolver payload, null when nothing was found, or the
+  // string "retry" when the server said 429 (not cached, so it can be
+  // asked again later).
   var oaResolverCache = Object.create(null);
   async function fetchOaResolver(doi){
     if (!doi) return null;
     var key = String(doi).toLowerCase().replace(/^doi:/,"");
-    if (oaResolverCache[key]) return oaResolverCache[key];
+    if (key in oaResolverCache) return oaResolverCache[key];
     var controller = new AbortController();
-    var t = setTimeout(function(){ controller.abort(); }, 5000);
+    var t = setTimeout(function(){ controller.abort(); }, 8000);
     try{
       var res = await fetch("/api/paper/oa?doi=" + encodeURIComponent(key), { signal: controller.signal });
+      if (res.status === 429) return "retry";
       if (!res.ok) throw new Error(res.status + " " + res.statusText);
       var data = await res.json();
       oaResolverCache[key] = data;
@@ -122,6 +126,84 @@
       clearTimeout(t);
     }
   }
+
+  // ---------- PDF-chip lookups for paper cards ----------
+  // A paper page can show 200+ cards (references + cited-by). Firing two
+  // lookups per card at once blew through the /api/paper/ rate limit, so
+  // most cards silently got no PDF chip. Now: cards are looked up only
+  // when they scroll near the viewport, at most 3 at a time, Unpaywall
+  // first and the server resolver only if Unpaywall had no PDF, and a 429
+  // pauses the queue instead of being remembered as "no PDF".
+  var OA_CONCURRENCY = 3;
+  var oaQueue = [];
+  var oaActive = 0;
+  var oaPausedUntil = 0;
+  var oaPumpTimer = null;
+
+  function addPdfChip(card, href, src, label){
+    var chips = card.querySelector("[data-chips]") || card.querySelector(".chip-row");
+    if (!chips || chips.querySelector(".badge-oa")) return;
+    var a = document.createElement("a");
+    a.className = "badge badge-oa";
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.setAttribute("data-src", src);
+    a.textContent = label;
+    chips.prepend(a);
+  }
+
+  async function lookupCardPdf(card){
+    var doi = card.getAttribute("data-doi");
+    if (!doi || !card.isConnected) return;
+    var chips = card.querySelector("[data-chips]") || card.querySelector(".chip-row");
+    if (!chips || chips.querySelector(".badge-oa")) return;
+    var up = await fetchUnpaywall(doi);
+    if (up && up.isOa && up.pdfUrl){
+      addPdfChip(card, up.pdfUrl, "unpaywall", "PDF (Unpaywall)");
+      return;
+    }
+    var info = await fetchOaResolver(doi);
+    if (info === "retry"){
+      oaPausedUntil = Date.now() + 15000;
+      oaQueue.push(card);
+      return;
+    }
+    if (info && info.best_pdf_url) addPdfChip(card, info.best_pdf_url, "oa-resolver", "PDF");
+  }
+
+  function pumpOaQueue(){
+    var wait = oaPausedUntil - Date.now();
+    if (wait > 0){
+      if (!oaPumpTimer) oaPumpTimer = setTimeout(function(){ oaPumpTimer = null; pumpOaQueue(); }, wait);
+      return;
+    }
+    while (oaActive < OA_CONCURRENCY && oaQueue.length){
+      var card = oaQueue.shift();
+      oaActive++;
+      lookupCardPdf(card).catch(function(){}).then(function(){
+        oaActive--;
+        pumpOaQueue();
+      });
+    }
+  }
+
+  function enqueueCardPdf(card){
+    if (card.__sePdfQueued) return;
+    card.__sePdfQueued = true;
+    oaQueue.push(card);
+    pumpOaQueue();
+  }
+
+  var oaObserver = ("IntersectionObserver" in window)
+    ? new IntersectionObserver(function(entries){
+        entries.forEach(function(en){
+          if (!en.isIntersecting) return;
+          oaObserver.unobserve(en.target);
+          enqueueCardPdf(en.target);
+        });
+      }, { rootMargin: "600px 0px" })
+    : null;
 
   // ---------- Authors ----------
   function authorLinks(authorships, limit){
@@ -414,53 +496,12 @@
       }
     } catch(e){ console.warn("SE_LIB preload:", e); }
 
-    // 1) Add Unpaywall PDF chips asynchronously
+    // 1) PDF chips (Unpaywall, then the server resolver), lazily + queued
     var cards = Array.prototype.slice.call(root.querySelectorAll(".paper-card[data-doi]"));
-    for (var i=0;i<cards.length;i++){
-      (async function(card){
-        var doi = card.getAttribute("data-doi");
-        try{
-          var info = await fetchUnpaywall(doi);
-          if (info && info.isOa && info.pdfUrl){
-            var chips = card.querySelector("[data-chips]");
-            if (chips && !chips.querySelector('[data-src="unpaywall"]')){
-              var a = document.createElement("a");
-              a.className = "badge badge-oa";
-              a.href = info.pdfUrl;
-              a.target = "_blank";
-              a.rel = "noopener";
-              a.setAttribute("data-src","unpaywall");
-              a.textContent = "PDF (Unpaywall)";
-              chips.prepend(a);
-            }
-          }
-        }catch(e){}
-      })(cards[i]);
-    }
-
-    // 1b) Add OA resolver PDF chips for cards missing a PDF badge
-    for (var j=0;j<cards.length;j++){
-      (async function(card){
-        var doi = card.getAttribute("data-doi");
-        if (!doi) return;
-        var chips = card.querySelector(".chip-row") || card.querySelector("[data-chips]");
-        if (!chips) return;
-        if (chips.querySelector(".badge-oa")) return;
-        try{
-          var info = await fetchOaResolver(doi);
-          if (info && info.best_pdf_url){
-            var a = document.createElement("a");
-            a.className = "badge badge-oa";
-            a.href = info.best_pdf_url;
-            a.target = "_blank";
-            a.rel = "noopener";
-            a.setAttribute("data-src","oa-resolver");
-            a.textContent = "PDF";
-            chips.prepend(a);
-          }
-        }catch(e){}
-      })(cards[j]);
-    }
+    cards.forEach(function(card){
+      if (oaObserver) oaObserver.observe(card);
+      else enqueueCardPdf(card);
+    });
 
     // 2) If we have a cache, mark already-saved buttons
     try {
@@ -474,6 +515,12 @@
         });
       }
     } catch(e){ console.warn("Mark saved failed:", e); }
+
+    // The listeners below are delegated on root; lists that re-render
+    // (sort/filter on the paper page) call this again on the same root,
+    // and a second "Show more" listener toggled the abstract back shut.
+    if (root.__seCardsWired) return;
+    root.__seCardsWired = true;
 
     // 3) Abstract expand/collapse
     root.addEventListener("click", function(e){

@@ -334,15 +334,35 @@ function parseGrobidTEI(teiXml) {
 // Semantic Scholar API
 const S2_API_BASE = "https://api.semanticscholar.org/graph/v1";
 
-async function s2FetchJson(url) {
+// Tested 2026-12-12: the same /citations request got 429 WITH our API key
+// and 200 without it — the key's own quota is the bottleneck, not S2. So a
+// keyed 429/403 is retried once on the anonymous pool, and the key is
+// skipped for 10 minutes after that instead of being hammered.
+let _s2KeyBackoffUntil = 0;
+async function s2Fetch(url, useKey) {
   const headers = { "Accept": "application/json" };
   const key = process.env.SEMANTIC_SCHOLAR_API_KEY || "";
-  if (key) headers["x-api-key"] = key;
-  const res = await fetch(url, { headers });
-  const text = await res.text().catch(() => "");
-  let data = null;
-  try { data = text ? JSON.parse(text) : null; } catch (_) {}
-  return { ok: res.ok, status: res.status, data, text };
+  if (useKey && key) headers["x-api-key"] = key;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch(url, { headers, signal: controller.signal });
+    const text = await res.text().catch(() => "");
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (_) {}
+    return { ok: res.ok, status: res.status, data, text };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function s2FetchJson(url) {
+  const hasKey = !!process.env.SEMANTIC_SCHOLAR_API_KEY;
+  const tryKey = hasKey && Date.now() >= _s2KeyBackoffUntil;
+  const first = await s2Fetch(url, tryKey);
+  if (!tryKey || (first.status !== 429 && first.status !== 403)) return first;
+  _s2KeyBackoffUntil = Date.now() + 10 * 60 * 1000;
+  return s2Fetch(url, false);
 }
 
 const STANCE_LABELS = ["Supports", "Challenges", "Corrects", "Extends", "Uses method", "Background"];
@@ -773,7 +793,19 @@ router.get('/api/paper/citation-contexts', async (req, res) => {
   try {
     let semanticScholar = null;
     let semanticError = null;
-    if (s2id || s2url || title || doi) {
+    // A DOI can go straight into the /citations path ("DOI:10.x/…"), one
+    // request instead of resolve + citations; only a 404 falls back to the
+    // title/URL resolver below.
+    let s2Done = false;
+    if (doi) {
+      const s2 = await getSemanticScholarCitationsByPaperId(`DOI:${doi}`);
+      if (s2.items || !/ 404$/.test(s2.error || "")) {
+        semanticScholar = s2.items;
+        semanticError = s2.error;
+        s2Done = true;
+      }
+    }
+    if (!s2Done && (s2id || s2url || title || doi)) {
       const resolved = await resolveSemanticScholarPaperId({ doi, title, s2url, s2id });
       if (resolved.paperId) {
         const s2 = await getSemanticScholarCitationsByPaperId(resolved.paperId);
@@ -829,7 +861,10 @@ router.get('/api/paper/citation-contexts', async (req, res) => {
     if (isDebug) {
       result.debug = { semanticError, s2HasKey: !!(process.env.SEMANTIC_SCHOLAR_API_KEY) };
     } else {
-      CITATION_CONTEXTS_CACHE.set(cacheKey, { value: result, expiresAt: Date.now() + CITATION_CONTEXTS_TTL_MS });
+      // A Semantic Scholar failure (429 etc.) used to be cached as "no
+      // contexts" for 6 hours; keep those only 10 minutes so a retry can work.
+      const ttl = semanticError ? 10 * 60 * 1000 : CITATION_CONTEXTS_TTL_MS;
+      CITATION_CONTEXTS_CACHE.set(cacheKey, { value: result, expiresAt: Date.now() + ttl });
     }
 
     res.json(result);

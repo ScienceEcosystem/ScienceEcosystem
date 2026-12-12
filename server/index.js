@@ -1801,7 +1801,14 @@ app.get("/health", (_req, res) => res.type("text").send("ok"));
 
 // ── Public API rate limiting — protects external proxy endpoints from bot abuse ─
 // These run before route handlers so limits apply to all matching paths.
-app.use("/api/paper/",      rateLimiter(60_000, 60));   // 60 req/min per IP
+// /api/paper/oa is the per-card PDF lookup (one per reference on a paper
+// page, queued 3 at a time client-side, cached server-side) — it gets its
+// own, larger bucket so a long reference list can't lock a visitor out of
+// the other paper endpoints.
+const _paperOaLimiter = rateLimiter(60_000, 240);
+const _paperLimiter = rateLimiter(60_000, 60);           // 60 req/min per IP
+app.use("/api/paper/", (req, res, next) =>
+  (req.path === "/oa" ? _paperOaLimiter : _paperLimiter)(req, res, next));
 app.use("/api/cite",        rateLimiter(60_000, 60));
 app.use("/api/references/", rateLimiter(60_000, 40));  // reference checker: 10 refs per request
 app.use("/api/profile/",    rateLimiter(60_000, 60));
