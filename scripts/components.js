@@ -281,11 +281,15 @@
           '<button class="btn btn-secondary btn-cite" title="Cite this paper" data-action="open-cite" aria-haspopup="dialog" aria-expanded="false">Cite</button>'+
         '</div>')+
       '</div>'+
-      '<p class="abstract">'+
-        (short ? '<span class="abs-short">'+short+'</span>' : '<span class="muted">No summary available.</span>')+
-        (hasMore ? ' <button class="link-btn" data-role="toggle-abs">Show more</button>' : '')+
-        (hasMore ? '<span class="abs-full">'+full+'</span>' : '')+
-      '</p>'+
+      // No abstract → no line at all. Publishers like Elsevier/Springer/
+      // Nature don't share abstracts with OpenAlex, so a results page used
+      // to repeat "No summary available." on about every other card.
+      (short
+        ? '<p class="abstract"><span class="abs-short">'+short+'</span>'+
+          (hasMore ? ' <button class="link-btn" data-role="toggle-abs">Show more</button>' : '')+
+          (hasMore ? '<span class="abs-full">'+full+'</span>' : '')+
+          '</p>'
+        : '')+
     '</article>';
   }
 

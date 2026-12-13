@@ -122,7 +122,10 @@
 
   async function loadWorks(fid, { sort, cursor: cur }) {
     const url = new URL(`${API}/works`);
-    url.searchParams.set("filter", `funder:${fid}`);
+    // Up to today: publishers' future issue dates otherwise put "(2027)"
+    // works at the top of "Recent Funded Works".
+    const today = new Date().toISOString().slice(0, 10);
+    url.searchParams.set("filter", `funders.id:${fid},to_publication_date:${today}`);
     url.searchParams.set("per_page", String(perPage));
     url.searchParams.set("sort", sort || "publication_year:desc");
     url.searchParams.set("cursor", cur || "*");
@@ -134,16 +137,20 @@
   async function groupTop(fid, groupBy, limit, hydrateEndpoint) {
     // group_by first to get IDs, then hydrate details
     const url = new URL(`${API}/works`);
-    url.searchParams.set("filter", `funder:${fid}`);
-    url.searchParams.set("per_page", "1");
+    url.searchParams.set("filter", `funders.id:${fid}`);
+    url.searchParams.set("per_page", "50");   // with group_by, per_page = number of groups
     url.searchParams.set("group_by", groupBy);
     url.searchParams.set("sort", "count:desc");
     const grouped = await fetchJson(url.toString());
-    const ids = (grouped.group_by || []).map(g => g.key).filter(Boolean).slice(0, limit);
+    const tailOf = (k) => String(k).split("/").pop();
+    const ids = (grouped.group_by || []).map(g => g.key).filter(Boolean).slice(0, limit).map(tailOf);
     if (!ids.length) return [];
-    const idsParam = ids.map(encodeURIComponent).join("|");
-    const detail = await fetchJson(`${API}/${hydrateEndpoint}?filter=id.search:${idsParam}&per_page=${limit}`);
-    return detail.results || [];
+    // "openalex:" takes a |-list of ids ("id.search" was never a valid
+    // filter — this sidebar always showed "Unavailable."). Keep the
+    // grouped order (most funded works first).
+    const detail = await fetchJson(`${API}/${hydrateEndpoint}?filter=openalex:${ids.join("|")}&per_page=${limit}`);
+    const byId = new Map((detail.results || []).map(r => [tailOf(r.id), r]));
+    return ids.map(id => byId.get(id)).filter(Boolean);
   }
 
   function renderTopList(items, targetEl, type) {
@@ -156,8 +163,9 @@
       const li = document.createElement("li");
       li.className = "list-item";
       const a = document.createElement("a");
-      if (type === "author") a.href = `researcher.html?id=${encodeURIComponent(it.id)}`;
-      if (type === "institution") a.href = `institute.html?id=${encodeURIComponent(it.id)}`;
+      const idTail = String(it.id || "").split("/").pop();
+      if (type === "author") a.href = `profile.html?id=${encodeURIComponent(idTail)}`;
+      if (type === "institution") a.href = `institute.html?id=${encodeURIComponent(idTail)}`;
       a.textContent = it.display_name || "Unknown";
       const meta = document.createElement("div");
       meta.className = "muted";
@@ -175,17 +183,24 @@
     (async () => {
       try {
         const url = new URL(`${API}/works`);
-        url.searchParams.set("filter", `funder:${fid}`);
-        url.searchParams.set("per_page", "1");
+        url.searchParams.set("filter", `funders.id:${fid}`);
+        url.searchParams.set("per_page", "200");  // with group_by, per_page = number of groups
         url.searchParams.set("group_by", "publication_year");
         url.searchParams.set("sort", "key:asc");
         const data = await fetchJson(url.toString());
-        const points = (data.group_by || []).map(g => ({ year: g.key_display || g.key, count: g.count }));
+        // Last 25 years, bars scaled to the busiest year (was: every year
+        // back to the 1800s, scaled to the current — incomplete — year).
+        const thisYear = new Date().getFullYear();
+        const points = (data.group_by || [])
+          .map(g => ({ year: Number(g.key), count: g.count }))
+          .filter(p => p.year > thisYear - 25 && p.year <= thisYear)
+          .sort((a, b) => a.year - b.year);
+        const maxCount = Math.max(1, ...points.map(p => p.count));
         if (!points.length) {
           trendChartsEl.innerHTML = `<p class="muted">No trend data.</p>`;
           return;
         }
-        const rows = points.map(p => `<div class="trend-row"><span>${p.year}</span><div class="trend-bar" style="width:${Math.min(100, Math.round((p.count / points[points.length-1].count) * 100))}%"></div><span class="muted">${fmtInt(p.count)}</span></div>`).join("");
+        const rows = points.map(p => `<div class="trend-row"><span>${p.year}</span><div class="trend-bar" style="width:${Math.round((p.count / maxCount) * 100)}%"></div><span class="muted">${fmtInt(p.count)}</span></div>`).join("");
         trendChartsEl.innerHTML = `<div class="trend-list">${rows}</div>`;
       } catch (e) {
         trendChartsEl.innerHTML = `<p class="muted">Trend unavailable.</p>`;
@@ -198,8 +213,18 @@
     const q = qsParam("q");
     const src = id || q;
     if (!src) {
-      nameEl.textContent = "Enter a funder via search";
-      worksListEl.innerHTML = `<p class="muted">Open this page from search or supply <code>?id=F########</code> or <code>?q=</code> in the URL.</p>`;
+      // No funder chosen: offer a search box instead of a page of
+      // "Loading…" placeholders that never resolve.
+      nameEl.textContent = "Find a funder";
+      if (summaryEl) summaryEl.textContent = "Look up a research funder to see the work it has funded, its top researchers and institutions, and trends over time.";
+      worksListEl.innerHTML = `<form action="funders.html" method="get" style="display:flex;gap:.5rem;flex-wrap:wrap;">
+          <label for="funderQ" class="visually-hidden">Funder name</label>
+          <input id="funderQ" name="q" class="input" placeholder="e.g. National Science Foundation, Wellcome Trust, NWO" required style="flex:1;min-width:220px;">
+          <button class="btn btn-primary" type="submit">Find funder</button>
+        </form>`;
+      if (trendChartsEl) trendChartsEl.innerHTML = `<p class="muted">Choose a funder first.</p>`;
+      if (topResearchersEl) topResearchersEl.innerHTML = `<li class="muted">Choose a funder first.</li>`;
+      if (topInstitutionsEl) topInstitutionsEl.innerHTML = `<li class="muted">Choose a funder first.</li>`;
       return;
     }
     const funder = await loadFunder(src);

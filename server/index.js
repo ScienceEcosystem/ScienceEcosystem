@@ -5873,6 +5873,26 @@ const BINOMIAL_RE = /^[A-Z][a-z]+ [a-z]+/;
 // the query term is actually a real common name for it before trusting the
 // match — same "verify, don't just trust the top full-text hit" pattern as
 // the earlier PDB and Wikidata fixes.
+// Wikidata item for an English Wikipedia title — an exact lookup, no search.
+// Topic pages are titled by their Wikipedia article, so this is the right
+// entity by construction (wbsearchentities is fuzzy, and Wikimedia answers
+// it with "cirrussearch-too-busy-error" for clients without a descriptive
+// User-Agent — that took the Wikidata panel down for every topic).
+const WIKIMEDIA_UA = "ScienceEcosystem/1.0 (https://scienceecosystem.org; info@scienceecosystem.org)";
+async function wikidataEntityForEnwikiTitle(title) {
+  const key = `wd-enwiki:${title.toLowerCase()}`;
+  const hit = cacheGet(key);
+  if (hit !== undefined && hit !== null) return hit.entity;
+  const data = await fetchJSONTimeout(
+    `https://www.wikidata.org/w/api.php?action=wbgetentities&sites=enwiki&titles=${encodeURIComponent(title)}`
+      + `&props=claims|descriptions|labels&languages=en&redirects=yes&normalize=1&format=json`,
+    { headers: { "User-Agent": WIKIMEDIA_UA } }, 8000
+  );
+  const entity = Object.values(data?.entities || {}).find(e => e && e.id && !("missing" in e)) || null;
+  cacheSet(key, { entity });
+  return entity;
+}
+
 app.get("/api/field-data/resolve-species", async (req, res) => {
   const name = (req.query?.name || "").trim();
   if (!name) return res.status(400).json({ error: "name required" });
@@ -5923,6 +5943,23 @@ app.get("/api/field-data/resolve-species", async (req, res) => {
       const payload = { scientific_name: scientificName };
       cacheSet(cacheKey, payload);
       return res.json(payload);
+    }
+
+    // Common names GBIF's vernacular list doesn't confirm (e.g. "Lion" —
+    // its search ranks other taxa first): the page's Wikipedia article's
+    // Wikidata item carries the taxon name (P225); accept it only if GBIF
+    // confirms it as a species.
+    const wdEntity = await wikidataEntityForEnwikiTitle(name).catch(() => null);
+    const taxon = wdEntity?.claims?.P225?.[0]?.mainsnak?.datavalue?.value;
+    if (typeof taxon === "string" && BINOMIAL_RE.test(taxon)) {
+      const m = await fetchJSONTimeout(
+        `https://api.gbif.org/v1/species/match?name=${encodeURIComponent(taxon)}&strict=true`, {}, 8000
+      ).catch(() => null);
+      if (m?.matchType && m.matchType !== "NONE" && m.rank === "SPECIES") {
+        const payload = { scientific_name: (taxon.match(BINOMIAL_RE) || [])[0] };
+        cacheSet(cacheKey, payload);
+        return res.json(payload);
+      }
     }
 
     return res.status(404).json({ error: "No verified species match" });
@@ -6589,9 +6626,12 @@ app.get("/api/field-data/wikidata", async (req, res) => {
   if (cached) return res.json(cached);
 
   try {
+    let entity = await wikidataEntityForEnwikiTitle(name).catch(() => null);
+    let hit = entity ? { id: entity.id, description: entity.descriptions?.en?.value || null } : null;
+    if (!entity) {
     const searchData = await fetchJSONTimeout(
       `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(name)}&language=en&format=json&limit=5`,
-      {}, 8000
+      { headers: { "User-Agent": WIKIMEDIA_UA } }, 8000
     );
     // wbsearchentities' top result isn't always the entity actually named
     // this — live-tested "Tūī" (the NZ bird) and the top hit was "TUI
@@ -6602,13 +6642,15 @@ app.get("/api/field-data/wikidata", async (req, res) => {
     // is much better than showing the wrong entity's facts/image.
     const normalize = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const target = normalize(name);
-    const hit = (searchData?.search || []).find(r => normalize(r.label) === target);
+    hit = (searchData?.search || []).find(r => normalize(r.label) === target);
     if (!hit?.id) return res.status(404).json({ error: "No confidently-matching Wikidata entity" });
 
     const entityData = await fetchJSONTimeout(
-      `https://www.wikidata.org/wiki/Special:EntityData/${hit.id}.json`, {}, 8000
+      `https://www.wikidata.org/wiki/Special:EntityData/${hit.id}.json`,
+      { headers: { "User-Agent": WIKIMEDIA_UA } }, 8000
     );
-    const entity = entityData?.entities?.[hit.id];
+    entity = entityData?.entities?.[hit.id];
+    }
     const claims = entity?.claims || {};
 
     const identifiers = [];

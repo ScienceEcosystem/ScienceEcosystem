@@ -12,6 +12,54 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] First-visit walkthrough (2026-12-13) — Playwright pass over 24
+      pages as a signed-out visitor (desktop + phone), timing content and
+      logging errors/failed requests. No horizontal overflow on phones, no
+      script errors. Fixed:
+      1) Funder pages were broken for everyone ("Error loading funder"):
+      OpenAlex dropped the `funder:` works filter → `funders.id:`. Same
+      page: top researchers/institutions used an invalid `id.search`
+      filter (always "Unavailable") → `openalex:A1|A2`; group_by queries
+      sent per_page=1, which also caps the number of GROUPS (trend showed
+      only 1839); researcher links went to researcher.html (doesn't
+      exist) → profile.html; trend now last 25 years scaled to the max
+      year, with CSS (.trend-row was unstyled); works list stops at today
+      (publishers' future dates put "(2027)" first); bare funders.html
+      shows a funder search box instead of permanent "Loading…".
+      2) Search was slow: a fixed 400ms gap between every OpenAlex call
+      (from before the /api/openalex proxy), with ~15 calls made one
+      after another → now max 4 in flight, author works fetched in
+      parallel with the main query, sidebar lists together. "Jane
+      Goodall" 11.4s → ~3s, "machine learning" 9.5s → ~4.8s (cold).
+      3) Search quality: every query was also run as an author search and
+      the top 5 authors' 100 works each were placed above the real
+      results — "machine learning" injected Justin Johnson/Hui Lan's
+      papers (OpenAlex author search is fuzzy). Now an author counts only
+      if every query word is in their name, only multi-word queries pull
+      in their works, max 3 authors × 25 most-cited works.
+      4) Service worker broke other sites' images for returning visitors:
+      its catch-all branch fetch()ed them, but a worker's fetch is held to
+      connect-src (no image hosts) → synthetic 408. Live: 0 of 233 tool
+      favicons loaded, no iNaturalist photo, no Altmetric badge. Now
+      cross-origin non-API requests are left to the browser. se-v19.
+      5) Wikidata panel dead on every topic: wbsearchentities answered
+      "cirrussearch-too-busy-error" (no descriptive User-Agent). Now an
+      exact lookup by the page's Wikipedia title (wbgetentities
+      sites=enwiki), search only as fallback, with a proper UA.
+      6) Species pages reached by common name ("Lion", from
+      ?id=Panthera_leo) showed no map/GBIF/iNat/IUCN: GBIF's vernacular
+      search didn't confirm "Lion". resolve-species now also takes the
+      Wikidata taxon name (P225) of the article, verified by GBIF
+      species/match. Tūī still resolves.
+      7) Library for signed-out visitors was an empty library whose
+      buttons all failed ("Not signed in"; an invite link even said
+      "invalid or expired") → a short explanation + ORCID sign-in.
+      8) Paper cards no longer print "No summary available." (about half
+      of all results — Elsevier/Springer/Nature don't give OpenAlex
+      abstracts); the abstract line is simply left out.
+      Not changed: /api/me 401 on every signed-out page load (console
+      noise only); Wikipedia references 404 for some articles (handled).
+
 - [x] Paper/topic page gaps: PDF chips, citation sentences, place topics
       (2026-12-12) — three gaps found in the site walkthrough.
       1) Long reference lists lost their PDF chips: enhancePaperCards()

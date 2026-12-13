@@ -2190,3 +2190,9 @@ body.annot-erase .pdf-annot { cursor: crosshair; }
   .rc-item { grid-template-columns:1fr; gap:.35rem; }
   .rc-badge { justify-self:start; }
 }
+
+/* Funder page: works-per-year list (scripts/funder.js renderTrends) */
+.trend-list { display: grid; gap: 3px; font-size: .85rem; }
+.trend-row { display: grid; grid-template-columns: 2.6rem 1fr 3.6rem; align-items: center; gap: .5rem; }
+.trend-row .trend-bar { height: 8px; border-radius: 4px; background: var(--primary, #0284c7); min-width: 2px; justify-self: start; }
+.trend-row .muted { text-align: right; font-variant-numeric: tabular-nums; }

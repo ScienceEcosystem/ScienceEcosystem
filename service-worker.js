@@ -4,7 +4,7 @@
 //   - API calls to OpenAlex etc  → Network First (fresh data)
 //   - Everything else             → Network First with cache fallback
 
-const CACHE_VERSION = "se-v18";
+const CACHE_VERSION = "se-v19";
 const STATIC_CACHE = CACHE_VERSION + "-static";
 const DATA_CACHE = CACHE_VERSION + "-data";
 
@@ -144,7 +144,13 @@ self.addEventListener("fetch", (event) => {
   }
 
   // ── 4. Everything else: network only ──
-  // (fonts from Google, vis.js CDN, etc.)
+  // Other sites' files (favicons, iNaturalist/Commons photos, Altmetric
+  // badges, Google Fonts, CDNs) are left to the browser. A fetch() from
+  // inside this worker is held to the page's connect-src list, which
+  // doesn't (and needn't) include image hosts — those fetches failed and
+  // came back as the 408 below, so returning visitors saw broken images
+  // that first-time visitors (no worker yet) didn't.
+  if (url.origin !== self.location.origin) return;
   event.respondWith(fetch(request).catch(() => new Response("", { status: 408 })));
 });
 

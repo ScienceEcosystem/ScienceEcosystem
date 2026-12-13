@@ -14,14 +14,22 @@ const OPENALEX_MAILTO = "info@scienceecosystem.org";
 /* --------------------------------------------------------------------------------
    RATE LIMIT + RETRY: prevent 429s/401s by throttling and backing off when needed
 ---------------------------------------------------------------------------------*/
-const RATE_LIMIT_MS = 400; // one request ~ every 400ms (≈2.5 req/s) – gentle for browser clients
-let lastRequestAt = 0;
-
+// At most 4 requests in flight. This used to be a fixed 400ms gap between
+// request starts (from when the browser called OpenAlex directly) — with
+// calls made one after another that put a name search at ~6s before the
+// sidebar finished (15 calls × 400ms) and papers only after 7 of them. Our
+// /api/openalex proxy has the API key and its own 240/min/IP limit, and
+// 429s are still retried below.
+const MAX_IN_FLIGHT = 4;
+let inFlight = 0;
+const gateWaiters = [];
 async function rateLimitGate() {
-  const now = Date.now();
-  const wait = Math.max(0, lastRequestAt + RATE_LIMIT_MS - now);
-  if (wait) await sleep(wait);
-  lastRequestAt = Date.now();
+  if (inFlight < MAX_IN_FLIGHT) { inFlight++; return; }
+  await new Promise(r => gateWaiters.push(r));   // slot handed over by gateRelease
+}
+function gateRelease() {
+  const next = gateWaiters.shift();
+  if (next) next(); else inFlight--;
 }
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
@@ -44,10 +52,12 @@ async function fetchJSON(url, signal, { maxRetries = 4 } = {}) {
     try {
       res = await fetch(u.toString(), { signal });
     } catch (err) {
+      gateRelease();
       if (err.name === "AbortError") throw err;
       if (attempt++ < maxRetries) { await sleep(300 * attempt); continue; }
       throw err;
     }
+    gateRelease();
 
     if (res.ok) return res.json();
 
@@ -298,6 +308,20 @@ function applyAdvancedFilters(works) {
 }
 
 /* ---------- Lookups (each uses throttled, retrying fetchJSON) ---------- */
+// OpenAlex's author search is fuzzy: "machine learning" returns "Justin
+// Johnson", "Hui Lan" and conference names. Their works used to be put
+// above the real results (5 authors × 100 works). Now an author counts
+// only when every word of the query is in their name ("Jane Goodall" →
+// Jane R. Goodall), and only multi-word queries pull in their works.
+function nameTokens(s) {
+  return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .split(/[^a-z0-9]+/).filter(t => t.length >= 2);
+}
+function authorNameMatches(displayName, query) {
+  const q = nameTokens(query), n = nameTokens(displayName);
+  return q.length > 0 && n.length <= 6 && q.every(t => n.includes(t));
+}
+
 async function fetchAuthors(query, signal) {
   try {
     const url = `${API_BASE}/authors?search=${encodeURIComponent(query)}&per_page=5`;
@@ -650,18 +674,19 @@ async function fetchPapers(query, authorIds = [], page = 1, signal) {
       ? baseFilter + encodeURIComponent(yearFilter)
       : (yearFilter ? `&filter=${encodeURIComponent(yearFilter.slice(1))}` : '');
 
-    for (const authorId of authorIds) {
-      const urlA = `${API_BASE}/works?filter=author.id:${encodeURIComponent(authorId)}${baseFilter}&per_page=100&page=${page}${serverSortParam()}`;
-      const dataA = await fetchJSON(urlA, signal);
-      works = works.concat(dataA.results || []);
-    }
+    // Matching authors' works are fetched alongside the main search (they
+    // used to run one by one before it), then merged in the same order.
+    const authorWorksPromise = Promise.all(authorIds.map(authorId => {
+      const urlA = `${API_BASE}/works?filter=author.id:${encodeURIComponent(authorId)}${baseFilter}&per_page=25&page=${page}${serverSortParam() || "&sort=cited_by_count:desc"}`;
+      return fetchJSON(urlA, signal);
+    }));
 
     // Primary: relevance search with year filter applied
     let effectiveSearch = querySearch;
     const urlG = `${API_BASE}/works?search=${encodeURIComponent(effectiveSearch)}${combinedFilter}&per_page=100&page=${page}${serverSortParam()}`;
     let dataG;
     try {
-      dataG = await fetchJSON(urlG, signal);
+      [dataG] = await Promise.all([fetchJSON(urlG, signal), authorWorksPromise]);
     } catch (err) {
       if (err.name === "AbortError") throw err;
       const stripped = stripWildcardChars(querySearch);
@@ -674,6 +699,7 @@ async function fetchPapers(query, authorIds = [], page = 1, signal) {
         throw err;
       }
     }
+    for (const dataA of await authorWorksPromise) works = works.concat(dataA.results || []);
     const generalWorks = dataG.results || [];
 
     // Secondary: title-specific search — catches papers where the query terms
@@ -1195,28 +1221,24 @@ async function runUnifiedSearch(){
     }
 
     // 1) Authors (for bias) → Papers
-    const authors = await fetchAuthors(query, searchAbort.signal);
+    const authors = (await fetchAuthors(query, searchAbort.signal))
+      .filter(a => authorNameMatches(a.display_name, query));
     renderAuthors(authors);
-    currentAuthorIds = authors.map(a => a.id);
+    currentAuthorIds = nameTokens(query).length >= 2 ? authors.slice(0, 3).map(a => a.id) : [];
 
     papers = await fetchPapers(query, currentAuthorIds, currentPage, searchAbort.signal);
     renderPapers(papers);
 
-    // 2) The rest - sequential to avoid burst 429s
-    const topics = await fetchTopics(query, searchAbort.signal);
-    renderTopics(topics);
-
-    const institutions = await fetchInstitutions(query, searchAbort.signal);
-    renderInstitutions(institutions);
-
-    const journals = await fetchJournals(query, searchAbort.signal);
-    renderJournals(journals);
-
-    const publishers = await fetchPublishers(query, searchAbort.signal);
-    renderPublishers(publishers);
-
-    const funders = await fetchFunders(query, searchAbort.signal);
-    renderFunders(funders);
+    // 2) The sidebar lists, together (the fetch gate caps concurrency);
+    // each renders as soon as its own answer arrives.
+    const sig = searchAbort.signal;
+    await Promise.all([
+      fetchTopics(query, sig).then(renderTopics),
+      fetchInstitutions(query, sig).then(renderInstitutions),
+      fetchJournals(query, sig).then(renderJournals),
+      fetchPublishers(query, sig).then(renderPublishers),
+      fetchFunders(query, sig).then(renderFunders),
+    ]);
 
   } catch (e) {
     if (e.name === "AbortError") return;

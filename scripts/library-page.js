@@ -260,6 +260,23 @@
   // Bootstrap
   window.addEventListener("DOMContentLoaded", async()=>{
     try{ if(globalThis.SE_SESSION?.syncHeader) await globalThis.SE_SESSION.syncHeader(); }catch{}
+    // Signed-out visitors used to get an empty library whose buttons all
+    // failed with "Not signed in". Show what the library is + sign-in.
+    // (A pending collection invite still needs sign-in, so it waits too.)
+    let me=null;
+    try{ me = await globalThis.SE_SESSION_PROMISE; }catch{}
+    if(!me){
+      const grid=$("#libGrid"), out=$("#libSignedOut");
+      if(grid) grid.style.display="none";
+      if(out) out.style.display="";
+      if(out && new URL(location.href).searchParams.get("join")){
+        const note=document.createElement("p");
+        note.className="muted";
+        note.textContent="You were invited to a shared collection: sign in, then open the invite link again to join it.";
+        out.insertBefore(note, out.querySelector("a.btn-orcid"));
+      }
+      return;
+    }
     await checkPendingInvite(); // must resolve before the first collections load so a freshly-joined collection shows up
     await refreshEverything();
     bindUI();

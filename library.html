@@ -216,6 +216,16 @@
 
   <main id="main" class="container">
     <section class="panel">
+      <!-- Shown instead of the library to signed-out visitors (scripts/library-page.js) -->
+      <div id="libSignedOut" style="display:none;max-width:640px;margin:1.5rem auto;text-align:center;">
+        <h1 style="font-size:1.6rem;margin-bottom:.5rem;">Your research library</h1>
+        <p>Save papers from anywhere on the site, sort them into folders, keep PDFs with highlights and notes, sync with Zotero, and export any citation style or BibTeX.</p>
+        <p class="muted" style="margin:.75rem 0 1.25rem;">Free. Sign in with your ORCID iD to start your library.</p>
+        <a class="btn btn-orcid" href="/auth/orcid/login" style="display:inline-flex;gap:.5rem;align-items:center;">
+          <span>Login with</span>
+          <img src="assets/logos/orcid.png" alt="ORCID" style="height:20px;width:auto;"/>
+        </a>
+      </div>
       <div class="lib-grid" id="libGrid" style="--lib-left:240px; --lib-center:1fr; --lib-right:310px;">
         <!-- Left: Collections -->
         <aside class="lib-left">
