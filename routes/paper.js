@@ -1,5 +1,6 @@
 import express from 'express';
 import fetch from 'node-fetch';
+import { resolveDependentStyle } from '../server/cite.js';
 
 const router = express.Router();
 const OPENALEX_BASE = "https://api.openalex.org";
@@ -1037,7 +1038,11 @@ async function findJournalCslPath(journalName) {
   const slug = slugifyJournalName(journalName);
   if (!slug) return null;
   const index = await getJournalCslIndex();
-  return index.get(slug) || null;
+  // OpenAlex and Zotero disagree on a leading "The" ("The Science of The
+  // Total Environment" vs science-of-the-total-environment) — try both,
+  // still an exact match otherwise.
+  const alt = slug.startsWith('the-') ? slug.slice(4) : 'the-' + slug;
+  return index.get(slug) || index.get(alt) || null;
 }
 
 async function fetchJournalCslText(cslPath) {
@@ -1058,7 +1063,11 @@ router.get('/api/journal/csl', async (req, res) => {
   try {
     const cslPath = await findJournalCslPath(name);
     if (!cslPath) return res.json({ found: false });
-    res.json({ found: true, filename: cslPath.split('/').pop() });
+    const id = cslPath.split('/').pop().slice(0, -4);
+    // styleUrl is what the Cite panel takes ("Other style (Zotero style
+    // URL)") — journal.html / journal-finder offer it as a one-click
+    // "Use in Cite", so the download and the Cite panel are the same style.
+    res.json({ found: true, filename: id + '.csl', styleUrl: 'https://www.zotero.org/styles/' + id });
   } catch (e) {
     console.error('GET /api/journal/csl failed:', e);
     res.status(500).json({ found: false });
@@ -1073,7 +1082,11 @@ router.get('/api/journal/csl/download', async (req, res) => {
   try {
     const cslPath = await findJournalCslPath(name);
     if (!cslPath) return res.status(404).json({ error: 'No CSL style found for this journal' });
-    const text = await fetchJournalCslText(cslPath);
+    const raw = await fetchJournalCslText(cslPath);
+    // Most journal styles are dependent (a pointer to e.g. elsevier-harvard).
+    // Zotero resolves that itself, but Quarto/Pandoc and other citeproc tools
+    // can't — so hand out the complete, independent style file instead.
+    const text = raw && await resolveDependentStyle(raw);
     if (!text) return res.status(502).json({ error: 'Could not fetch style file' });
     res.set('Content-Type', 'application/vnd.citationstyles.style+xml');
     res.set('Content-Disposition', `attachment; filename="${cslPath.split('/').pop()}"`);

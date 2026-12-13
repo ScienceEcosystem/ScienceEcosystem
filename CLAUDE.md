@@ -12,6 +12,38 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Journal .csl coupled to the Cite panel + JTI hover card (2026-12-13)
+      — user asked to link the journal page's "Download .csl" with the
+      Cite panel's Zotero-style-URL option, and remembered a JTI hover.
+      FOUND: most Zotero journal styles (~8,000/10,000) are "dependent"
+      (just a pointer to e.g. elsevier-harvard). server/cite.js handed
+      those to citeproc as-is → "Unknown or unreachable citation style"
+      for nearly every journal URL pasted in Cite; and the downloaded
+      .csl didn't work in Quarto/Pandoc (which about.html recommends).
+      Now resolveDependentStyle() follows rel="independent-parent" (keeps
+      the dependent's default-locale) — used by the Cite engine and by
+      /api/journal/csl/download, which now serves the complete style.
+      /api/journal/csl also returns styleUrl, and the match tries
+      with/without a leading "The" (OpenAlex: "The Science of The Total
+      Environment" → the link never appeared on that journal's page).
+      Cite panel (scripts/cite.js): when all items share a journal with a
+      named style, a "<Journal> (journal's own style)" option appears
+      first; choosing it is remembered, so every paper opens in its own
+      journal's style (else APA). SE.cite.useStyle(url, label) sets the
+      "Other style" choice — journal.html: "Citation style: Download .csl
+      · Use in Cite". JTI: was only a native title tooltip (slow, a
+      line of numbers, nothing on phones). Now one shared hover/focus/tap
+      card (components.js, [data-jti]): total + grade, the four parts
+      with bars and what each means for THIS journal (DOAJ/OA status,
+      2-yr citedness, works count, peer-reviewed or repository), grade
+      bands, link to about.html#jti. Used by every JTI badge (paper page,
+      journal finder) and the journal page's JTI stat; predatory journals
+      show the forced-to-0 explanation. service worker → se-v21.
+      Verified in Chrome (desktop + phone tap): STOTEN/GEB/Ecology
+      Letters/PLOS ONE/Nature/Marine Pollution Bulletin styles format
+      correctly; Use in Cite → Cite panel on W3103727569 opens in that
+      style; journal option remembered on reopen; card stays on screen.
+
 - [x] Similar Papers Map + checklist marks looked unprofessional
       (2026-12-13, user screenshot) — scripts/paper.js + style.css.
       Hover card: vis-network wraps the title element in its own

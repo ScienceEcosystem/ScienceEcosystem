@@ -230,6 +230,7 @@
 
   async function checkJournalCslDownload(journalName){
     var link = $("journalCslLink");
+    var use = $("journalCslUse");
     if (!link || !journalName) return;
     try {
       var res = await fetch("/api/journal/csl?name=" + encodeURIComponent(journalName));
@@ -237,7 +238,17 @@
       var data = await res.json();
       if (!data || !data.found) return; // no named style for this exact journal — link stays hidden
       link.href = "/api/journal/csl/download?name=" + encodeURIComponent(journalName);
-      link.style.display = "";
+      $("journalCslBits").hidden = false;
+      // Same style in the site's own Cite panel: one click makes it the
+      // style every "Cite" button opens with (Other style: <journal>).
+      if (use && data.styleUrl && globalThis.SE?.cite?.useStyle) {
+        $("journalCslUseWrap").hidden = false;
+        use.onclick = function(){
+          SE.cite.useStyle(data.styleUrl, journalName);
+          use.textContent = "✓ Cite now uses this style";
+          use.disabled = true;
+        };
+      }
     } catch (_) { /* silent — link just stays hidden */ }
   }
 
@@ -288,8 +299,11 @@
       if (homepage) bits.push('<a href="'+esc(homepage)+'" target="_blank" rel="noopener">Homepage</a>');
       // Populated async by checkJournalCslDownload() once we've confirmed a
       // real, named CSL style exists for this exact journal — hidden until then.
-      bits.push('<a id="journalCslLink" href="#" style="display:none;" title="Download the CSL citation style file this journal uses, for Zotero/EndNote/etc.">Download .csl</a>');
-      $("journalLinks").innerHTML = bits.join(" · ");
+      $("journalLinks").innerHTML = bits.join(" · ") +
+        '<span id="journalCslBits" hidden> · Citation style: ' +
+          '<a id="journalCslLink" href="#" title="Download this journal\'s citation style as a .csl file, for Zotero, Mendeley, Quarto/Pandoc and other CSL tools">Download .csl</a>' +
+          '<span id="journalCslUseWrap" hidden> · <button type="button" id="journalCslUse" class="se-linkbtn" title="Format citations on ScienceEcosystem (every Cite button) in this journal\'s style">Use in Cite</button></span>' +
+        '</span>';
       checkJournalCslDownload(src.display_name);
     }
 
@@ -304,9 +318,9 @@
       $("seScoreValue").textContent = seScore.total + "/100";
       var gradeEl = $("seScoreGrade");
       if (gradeEl) gradeEl.textContent = seScore.grade;
-      var tip = "Journal Trust Index (JTI) · Openness " + seScore.openness + "/30 · Recognition " + seScore.recognition + "/40 · Scale " + seScore.scale + "/15 · Integrity " + seScore.integrity + "/15";
+      // Hover/focus card explaining the four parts (components.js, [data-jti]).
       var statEl = $("seScoreStat");
-      if (statEl) statEl.title = tip;
+      if (statEl && SE.components.jtiJson) statEl.setAttribute("data-jti", SE.components.jtiJson(seScore));
     }
 
     // Topics (x_concepts if present on source; may be absent)
@@ -461,7 +475,10 @@
       var statEl  = $("seScoreStat");
       if (valEl)  valEl.textContent = "0/100";
       if (gradeEl) gradeEl.textContent = "Predatory";
-      if (statEl) statEl.title = "Journal Trust Index — on predatory publisher list (JTI forced to 0)";
+      if (statEl) {
+        statEl.removeAttribute("data-jti");
+        statEl.setAttribute("data-jti-override", "This journal is on a list of predatory publishers, so its Journal Trust Index is set to 0 regardless of the other signals.");
+      }
 
       // Warning banner in identity column
       var identity = document.querySelector(".identity");

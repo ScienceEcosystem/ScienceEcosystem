@@ -27,6 +27,13 @@
   var CUSTOM = "__custom__";
   var STYLE_KEY = "se_cite_style";
   var CUSTOM_KEY = "se_cite_custom_style";
+  var CUSTOM_LABEL_KEY = "se_cite_custom_label";
+  // "The style of the paper's own journal" — offered only when that journal
+  // has a named style in Zotero's repository (same lookup as the journal
+  // page's .csl download). Remembered as a preference: once chosen, every
+  // paper opens in its own journal's style where one exists, else APA.
+  var JOURNAL = "__journal__";
+  var journalStyleCache = new Map(); // journal name -> Promise<{styleUrl}|null>
 
   function escapeHtml(str) {
     return String(str == null ? "" : str).replace(/[&<>'"]/g, function (c) {
@@ -392,6 +399,7 @@
       e.preventDefault();
       var url = panel.querySelector('[data-cite="custom-url"]').value.trim();
       if (!url) return;
+      if (url !== load(CUSTOM_KEY)) { store(CUSTOM_LABEL_KEY, null); setCustomLabel(null); }
       store(CUSTOM_KEY, url);
       renderStyle(url);
     });
@@ -425,11 +433,14 @@
     specs = (specs || []).filter(function (s) { return s && s.csl; });
     if (!specs.length) return;
     if (!panel) build();
+    var journalName = sharedJournal(specs);
     state = {
       specs: specs,
       items: null,        // resolved CSL-JSON, once the server has answered
       rendered: null,     // { html, text } for the current style
       seq: 0,
+      journalName: journalName,
+      journalStyleUrl: null,
       opener: opts.opener || document.activeElement,
       filename: opts.filename || (specs.length === 1 ? (plainTitle(specs[0].csl.title) || "citation").replace(/[^a-z0-9]+/gi, "_").slice(0, 40) : "bibliography"),
     };
@@ -437,15 +448,81 @@
     var style = load(STYLE_KEY) || "apa";
     var custom = load(CUSTOM_KEY);
     var sel = $p("style");
+    setJournalOption(null);
+    setCustomLabel(load(CUSTOM_LABEL_KEY));
     var known = STYLES.concat(FORMATS).some(function (s) { return s[0] === style; });
+    var waitForJournal = style === JOURNAL && !!journalName;
     sel.value = style === CUSTOM && custom ? CUSTOM : (known ? style : "apa");
     $p("custom").hidden = sel.value !== CUSTOM;
     $p("custom-url").value = custom || "";
     backdrop.hidden = false;
     panel.hidden = false;
     if (opts.opener) opts.opener.setAttribute("aria-expanded", "true");
-    renderStyle(sel.value === CUSTOM ? custom : sel.value);
+    if (journalName) {
+      var mine = state;
+      if (waitForJournal) $p("preview").textContent = "Looking up " + journalName + "'s style…";
+      lookupJournalStyle(journalName).then(function (info) {
+        if (state !== mine) return;
+        if (info) {
+          state.journalStyleUrl = info.styleUrl;
+          setJournalOption(journalName);
+        }
+        if (!waitForJournal) return;
+        sel.value = info ? JOURNAL : "apa";
+        renderStyle(info ? info.styleUrl : "apa");
+      });
+    }
+    if (!waitForJournal) renderStyle(sel.value === CUSTOM ? custom : sel.value);
     sel.focus();
+  }
+
+  // The journal all the items share (one paper, or a list from one journal).
+  function sharedJournal(specs) {
+    var name = null;
+    for (var i = 0; i < specs.length; i++) {
+      var t = plainTitle(specs[i].csl && specs[i].csl["container-title"]).trim();
+      if (!t || (name && t.toLowerCase() !== name.toLowerCase())) return null;
+      name = name || t;
+    }
+    return name;
+  }
+
+  function lookupJournalStyle(name) {
+    var key = name.toLowerCase();
+    if (!journalStyleCache.has(key)) {
+      journalStyleCache.set(key, fetch("/api/journal/csl?name=" + encodeURIComponent(name))
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) { return d && d.found && d.styleUrl ? { styleUrl: d.styleUrl } : null; })
+        .catch(function () { journalStyleCache.delete(key); return null; }));
+    }
+    return journalStyleCache.get(key);
+  }
+
+  // First entry of "Citation styles" while a journal style is available.
+  function setJournalOption(name) {
+    var group = $p("style").querySelector("optgroup");
+    var opt = group.querySelector('option[value="' + JOURNAL + '"]');
+    if (!name) { if (opt) opt.remove(); return; }
+    if (!opt) {
+      opt = document.createElement("option");
+      opt.value = JOURNAL;
+      group.insertBefore(opt, group.firstChild);
+    }
+    opt.textContent = name + " (journal's own style)";
+  }
+
+  function setCustomLabel(label) {
+    var opt = $p("style").querySelector('option[value="' + CUSTOM + '"]');
+    if (opt) opt.textContent = label ? "Other style: " + label : "Other style (Zotero style URL)…";
+  }
+
+  // Used by the journal page's "Use in Cite": make a Zotero style the one
+  // every Cite panel opens with.
+  function useStyle(url, label) {
+    if (!url) return;
+    store(CUSTOM_KEY, url);
+    store(CUSTOM_LABEL_KEY, label || null);
+    store(STYLE_KEY, CUSTOM);
   }
 
   function close() {
@@ -462,6 +539,7 @@
     var v = e.target.value;
     $p("custom").hidden = v !== CUSTOM;
     store(STYLE_KEY, v);
+    if (v === JOURNAL) { renderStyle(state && state.journalStyleUrl); return; }
     if (v === CUSTOM) {
       var url = $p("custom-url").value.trim();
       if (url) renderStyle(url); else { $p("custom-url").focus(); }
@@ -563,5 +641,6 @@
     resolve: resolve,
     open: open,
     close: close,
+    useStyle: useStyle,
   };
 })();

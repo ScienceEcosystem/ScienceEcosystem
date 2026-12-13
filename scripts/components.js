@@ -651,17 +651,114 @@
     else if (total >= 50) { grade = "Fair";      color = "#a16207"; }
     else if (total >= 30) { grade = "Limited";   color = "#b35a09"; }
 
-    return { total: total, grade: grade, color: color, openness: openness, recognition: recognition, scale: scale, integrity: integrity };
+    return { total: total, grade: grade, color: color, openness: openness, recognition: recognition, scale: scale, integrity: integrity,
+             citedness: citedness, works: works, isDoaj: isDoaj, isOa: isOa, isRepo: isPreprintOrRepo };
   }
 
+  // The score's parts travel on the element (data-jti) so one shared hover
+  // card can explain any JTI badge or stat on any page — see jtiTip below.
+  function jtiJson(score) {
+    return JSON.stringify({
+      t: score.total, g: score.grade, o: score.openness, r: score.recognition, s: score.scale, i: score.integrity,
+      c: Math.round((score.citedness || 0) * 10) / 10, w: score.works || 0,
+      d: !!score.isDoaj, a: !!score.isOa, p: !!score.isRepo,
+    });
+  }
+  function jtiDataAttr(score) { return ' data-jti="' + escapeHtml(jtiJson(score)) + '"'; }
+
   function journalTrustIndexBadgeHtml(score) {
-    var tip = "Journal Trust Index (JTI) · Openness " + score.openness + "/30 · Recognition " + score.recognition + "/40 · Scale " + score.scale + "/15 · Integrity " + score.integrity + "/15";
-    return '<span title="' + tip + '" style="display:inline-flex;align-items:center;gap:.25rem;'
-      + 'background:#f1f5f9;color:#374151;border:1px solid #e2e8f0;'
-      + 'padding:1px 8px;border-radius:10px;font-size:.72rem;font-weight:700;cursor:help;">'
+    return '<span class="jti-badge" tabindex="0" aria-label="Journal Trust Index ' + score.total + ' out of 100, ' + escapeHtml(score.grade) + '. Hover or focus for details."'
+      + jtiDataAttr(score) + '>'
       + 'JTI ' + score.total + '/100'
       + '</span>';
   }
+
+  // One hover/focus card for every [data-jti] element. Positioned fixed and
+  // kept inside the viewport, so it works inside cards with overflow:hidden.
+  // Tap toggles it on touch screens (no hover there).
+  var jtiTip = null, jtiFor = null, jtiHideTimer = 0, jtiShownAt = 0;
+  function jtiRow(label, pts, max, note) {
+    var pct = max ? Math.round(pts / max * 100) : 0;
+    return '<div class="jti-row"><div class="jti-row-head"><span>' + label + '</span><strong>' + pts + '/' + max + '</strong></div>'
+      + '<div class="jti-bar"><span style="width:' + pct + '%"></span></div>'
+      + '<div class="jti-note">' + note + '</div></div>';
+  }
+  function jtiCardHtml(d, override) {
+    if (override) {
+      return '<div class="jti-head"><strong>Journal Trust Index</strong><span class="jti-total">0/100</span></div>'
+        + '<p class="jti-note">' + escapeHtml(override) + '</p>'
+        + '<a class="jti-more" href="about.html#jti">How the JTI is calculated →</a>';
+    }
+    var openNote = d.d ? "Listed in DOAJ (verified open access)" : d.a ? "Open access, but not listed in DOAJ" : "Subscription journal: readers pay";
+    var recNote = "Its papers are cited " + d.c + "× on average in their first 2 years (an open stand-in for the Impact Factor)";
+    var scaleNote = (d.w || 0).toLocaleString() + " works published";
+    var intNote = d.p ? "Repository or preprint server, not a peer-reviewed journal"
+      : (d.o > 0 ? "Peer-reviewed journal, with a bonus for being open" : "Peer-reviewed journal");
+    return '<div class="jti-head"><strong>Journal Trust Index</strong><span class="jti-total">' + d.t + '/100 · ' + escapeHtml(d.g) + '</span></div>'
+      + jtiRow("Openness", d.o, 30, openNote)
+      + jtiRow("Recognition", d.r, 40, escapeHtml(recNote))
+      + jtiRow("Scale", d.s, 15, escapeHtml(scaleNote))
+      + jtiRow("Integrity", d.i, 15, intNote)
+      + '<p class="jti-foot">An open score computed from OpenAlex data. Grades: Excellent 85+, Good 70+, Fair 50+, Limited 30+, Poor below 30.</p>'
+      + '<a class="jti-more" href="about.html#jti">How the JTI is calculated →</a>';
+  }
+  function showJtiTip(el) {
+    var d = null;
+    try { d = JSON.parse(el.getAttribute("data-jti") || "null"); } catch (_) {}
+    var override = el.getAttribute("data-jti-override");
+    if (!d && !override) return;
+    clearTimeout(jtiHideTimer);
+    if (!jtiTip) {
+      jtiTip = document.createElement("div");
+      jtiTip.className = "jti-tip";
+      jtiTip.id = "seJtiTip";
+      jtiTip.setAttribute("role", "tooltip");
+      jtiTip.addEventListener("mouseenter", function () { clearTimeout(jtiHideTimer); });
+      jtiTip.addEventListener("mouseleave", function () { hideJtiTip(150); });
+      document.body.appendChild(jtiTip);
+    }
+    if (jtiFor && jtiFor !== el) jtiFor.removeAttribute("aria-describedby");
+    if (jtiFor !== el || jtiTip.hidden) jtiShownAt = Date.now();
+    jtiFor = el;
+    el.setAttribute("aria-describedby", "seJtiTip");
+    jtiTip.innerHTML = jtiCardHtml(d || {}, override);
+    jtiTip.hidden = false;
+    var r = el.getBoundingClientRect(), w = jtiTip.offsetWidth, h = jtiTip.offsetHeight, m = 8;
+    var left = Math.min(Math.max(m, r.left + r.width / 2 - w / 2), window.innerWidth - w - m);
+    var top = r.bottom + 6;
+    if (top + h > window.innerHeight - m && r.top - h - 6 > m) top = r.top - h - 6;
+    jtiTip.style.left = left + "px";
+    jtiTip.style.top = Math.max(m, top) + "px";
+  }
+  function hideJtiTip(delay) {
+    clearTimeout(jtiHideTimer);
+    jtiHideTimer = setTimeout(function () {
+      if (jtiTip) jtiTip.hidden = true;
+      if (jtiFor) jtiFor.removeAttribute("aria-describedby");
+      jtiFor = null;
+    }, delay || 0);
+  }
+  document.addEventListener("mouseover", function (e) {
+    var el = e.target.closest && e.target.closest("[data-jti],[data-jti-override]");
+    if (el) showJtiTip(el);
+  });
+  document.addEventListener("mouseout", function (e) {
+    var el = e.target.closest && e.target.closest("[data-jti],[data-jti-override]");
+    if (el && !el.contains(e.relatedTarget)) hideJtiTip(150);
+  });
+  document.addEventListener("focusin", function (e) {
+    var el = e.target.closest && e.target.closest("[data-jti],[data-jti-override]");
+    if (el) showJtiTip(el); else if (jtiTip && !jtiTip.contains(e.target)) hideJtiTip(0);
+  });
+  document.addEventListener("click", function (e) {
+    var el = e.target.closest && e.target.closest("[data-jti],[data-jti-override]");
+    // A tap fires mouseover (opens it) and then click in one gesture, so only
+    // a later click on the same badge closes it.
+    if (el) { if (jtiFor === el && jtiTip && !jtiTip.hidden && Date.now() - jtiShownAt > 500) hideJtiTip(0); else showJtiTip(el); return; }
+    if (jtiTip && !jtiTip.hidden && !jtiTip.contains(e.target)) hideJtiTip(0);
+  });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && jtiTip && !jtiTip.hidden) hideJtiTip(0); });
+  window.addEventListener("scroll", function () { if (jtiTip && !jtiTip.hidden) hideJtiTip(0); }, { passive: true });
 
   // ---------- per-entity SEO metadata ----------
   // Every paper/profile/journal/topic/institute/publisher page ships with the
@@ -713,6 +810,7 @@
     enhancePaperCards: enhancePaperCards,
     computeJournalTrustIndex: computeJournalTrustIndex,
     journalTrustIndexBadgeHtml: journalTrustIndexBadgeHtml,
+    jtiJson: jtiJson,
     setPageMeta: setPageMeta
   };
 })();

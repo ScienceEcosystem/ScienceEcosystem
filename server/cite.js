@@ -63,9 +63,18 @@ async function getStyle(styleParam) {
   // .csl URL. Only hand citeproc something that actually looks like a style.
   if (!/^https?:\/\//i.test(styleParam)) return null;
   if (STYLE_CACHE.has(styleParam)) return STYLE_CACHE.get(styleParam);
-  const url = styleParam.includes("zotero.org/styles/")
-    ? `https://www.zotero.org/styles/${styleParam.split("zotero.org/styles/")[1].split(/[?#]/)[0]}`
-    : styleParam;
+  const text = await fetchStyleXml(styleParam);
+  if (!text) return null;
+  const resolved = await resolveDependentStyle(text);
+  if (!resolved) return null;
+  STYLE_CACHE.set(styleParam, resolved);
+  return resolved;
+}
+
+async function fetchStyleXml(styleUrl) {
+  const url = styleUrl.includes("zotero.org/styles/")
+    ? `https://www.zotero.org/styles/${styleUrl.split("zotero.org/styles/")[1].split(/[?#]/)[0]}`
+    : styleUrl;
   // No custom Accept header — zotero.org returns 406 for the CSL media type.
   const r = await fetch(url, {
     headers: { "User-Agent": "ScienceEcosystem/1.0 (mailto:info@scienceecosystem.org)" },
@@ -74,8 +83,32 @@ async function getStyle(styleParam) {
   if (!r || !r.ok) return null;
   const text = await r.text();
   if (!text.includes("<style") || text.length > 2_000_000) return null;
-  STYLE_CACHE.set(styleParam, text);
   return text;
+}
+
+// Most journal styles in Zotero's repository (~8,000 of ~10,000) are
+// "dependent" styles: an <info> block naming the journal plus a link to the
+// independent style that holds the actual formatting rules. citeproc can't
+// render one of those on its own — Zotero itself swaps in the parent. Do
+// the same: follow rel="independent-parent" (one level; parents are always
+// independent) and keep the dependent's default-locale if it sets one.
+export async function resolveDependentStyle(xml) {
+  if (/<citation[\s>]/.test(xml)) return xml;
+  const m = xml.match(/<link[^>]*href="([^"]+)"[^>]*rel="independent-parent"/)
+    || xml.match(/<link[^>]*rel="independent-parent"[^>]*href="([^"]+)"/);
+  if (!m) return null;
+  const parentUrl = m[1].replace(/^http:\/\//, "https://");
+  if (!/^https:\/\/www\.zotero\.org\/styles\/[a-z0-9-]+$/.test(parentUrl)) return null;
+  let parent = STYLE_CACHE.get(parentUrl) || await fetchStyleXml(parentUrl);
+  if (!parent || !/<citation[\s>]/.test(parent)) return null;
+  STYLE_CACHE.set(parentUrl, parent);
+  const locale = (xml.match(/<style[^>]*default-locale="([^"]+)"/) || [])[1];
+  if (locale) {
+    parent = /<style[^>]*default-locale="/.test(parent)
+      ? parent.replace(/(<style[^>]*default-locale=")[^"]+"/, `$1${locale}"`)
+      : parent.replace(/<style\b/, `<style default-locale="${locale}"`);
+  }
+  return parent;
 }
 
 // Crossref's CSL-JSON uses Crossref work types ("journal-article"), not CSL
