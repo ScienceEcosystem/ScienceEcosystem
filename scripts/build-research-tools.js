@@ -31,8 +31,35 @@ function escText(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+// Field (discipline) filter: each category belongs to one field; tools in
+// general-purpose categories (writing, reference managers, search…) are
+// "General (any field)". A tool can override with its own `field`.
+const GENERAL = 'General (any field)';
+const FIELD_BY_CAT = {
+  'Biodiversity & ecology': 'Ecology & environment', 'Citizen science': 'Ecology & environment',
+  'Environment & land cover': 'Ecology & environment', 'Ocean & marine': 'Ecology & environment',
+  'Water & limnology': 'Ecology & environment', 'Agriculture & land use': 'Ecology & environment',
+  'Climate data & modeling': 'Earth & climate science', 'Earth observation & remote sensing': 'Earth & climate science',
+  'Risk & hazards': 'Earth & climate science', 'Mapping & GIS': 'Earth & climate science',
+  'Open data portals': 'Earth & climate science',
+  'Genomics & phylogenetics': 'Biology & life sciences', 'Molecular & cell biology': 'Biology & life sciences',
+  'Lab notebooks & protocols': 'Biology & life sciences', 'Imaging & analysis': 'Biology & life sciences',
+  'Medicine & public health': 'Medicine & health', 'Systematic reviews': 'Medicine & health',
+  'Chemistry & materials': 'Chemistry & materials',
+  'Physics & astronomy': 'Physics & astronomy',
+  'Mathematics': 'Mathematics & statistics', 'Computation & math': 'Mathematics & statistics',
+  'Statistics': 'Mathematics & statistics', 'Stats & modeling': 'Mathematics & statistics',
+  'Computer science & ML': 'Computer science & engineering', 'Engineering & simulation': 'Computer science & engineering',
+  'Experiment design': 'Psychology & social sciences', 'Surveys & online studies': 'Psychology & social sciences',
+  'Qualitative analysis': 'Psychology & social sciences', 'Social science data': 'Psychology & social sciences',
+  'Study design & randomization': 'Psychology & social sciences',
+  'Digital humanities': 'Humanities & languages', 'Linguistics': 'Humanities & languages',
+  'Digital collections': 'Humanities & languages',
+};
+
 function renderTool(t, cat) {
-  let attrs = `data-cat="${escAttr(cat)}" data-cost="${escAttr(t.cost)}" data-search="${escAttr(t.search)}"`;
+  const field = t.field || FIELD_BY_CAT[cat] || GENERAL;
+  let attrs = `data-cat="${escAttr(cat)}" data-field="${escAttr(field)}" data-cost="${escAttr(t.cost)}" data-search="${escAttr(t.search + ' ' + field.toLowerCase())}"`;
   if (t.geo) attrs += ` data-geo="${escAttr(t.geo)}"`;
   if (t.userlevel) attrs += ` data-userlevel="${escAttr(t.userlevel)}"`;
   if (t.taxon) attrs += ` data-taxon="${escAttr(t.taxon)}"`;
@@ -62,7 +89,8 @@ function renderCategory(c) {
 }
 
 let total = 0;
-const generated = toolCategories.map((c) => {
+const sorted = [...toolCategories].sort((a, b) => a.cat.localeCompare(b.cat));
+const generated = sorted.map((c) => {
   total += c.tools.length;
   return renderCategory(c);
 }).join('\n');

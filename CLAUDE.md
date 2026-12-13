@@ -12,6 +12,40 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Tool finder: 145 tools from other disciplines + Field filter
+      (2026-12-13) — user: the directory was mostly their own field (250
+      tools, heavy on ecology/environment; "Computation & math" held only
+      Wolfram Alpha). Added 145 (→ 395) in scripts/tools-catalog-data.js:
+      data extraction (WebPlotDigitizer, PlotDigitizer, Engauge, Tabula,
+      GROBID, Mathpix), mathematics (GeoGebra, Desmos, SageMath, Lean,
+      OEIS, zbMATH Open, MathSciNet, DLMF…), computation (MATLAB,
+      Mathematica, Julia, Octave, Maxima), statistics (G*Power, Stata,
+      SAS OnDemand, PSPP, JMP, Prism, Stan), physics & astronomy (NASA ADS
+      → now scixplorer.org, INSPIRE-HEP, HEPData, SIMBAD, Aladin, Astropy,
+      Gaia, ROOT…), chemistry & materials (PubChem, ChemSpider, NIST
+      WebBook, ChEMBL, Materials Project, CSD, RDKit, Avogadro, GROMACS…),
+      molecular & cell biology, lab notebooks & protocols, medicine &
+      public health, systematic reviews (Covidence, Rayyan, ASReview,
+      PROSPERO, EQUATOR, GRADEpro, RevMan), psychology/experiments,
+      surveys, qualitative analysis, social-science data, digital
+      humanities, linguistics, computer science & ML, engineering &
+      simulation, plus general ones (Jupyter, VS Code, Docker, Snakemake,
+      Nextflow, GitLab, Software Heritage, draw.io, Gephi, Europe PMC,
+      Harvard Dataverse). Every link checked: 123 answer 200 to a script;
+      the 403s are bot walls, confirmed loading in real Chrome (zbMATH,
+      Materials Project and loc.gov show a Cloudflare "Just a moment"
+      check that browsers pass). Fixed before adding: Engauge (original
+      GitHub repo gone → maintained github.com/akhuettel/engauge-digitizer),
+      SIMBAD path, KEGG (genome.jp resets connections → kegg.jp). Not
+      added: Papers with Code (shut down 2025).
+      New "Field" filter (research-tools.html): build-research-tools.js
+      maps each category to one of 10 fields (FIELD_BY_CAT, per-tool
+      `field` override) or "General (any field)", writes data-field, and
+      sorts categories A–Z. Picking a field narrows the category list to
+      that field's categories. Verified in Chrome: counts per field,
+      Chemistry → 14 tools, "digitizer" search → the 3 digitizers,
+      category resets when the field changes, Reset → 395.
+
 - [x] Journal .csl coupled to the Cite panel + JTI hover card (2026-12-13)
       — user asked to link the journal page's "Download .csl" with the
       Cite panel's Zotero-style-URL option, and remembered a JTI hover.
