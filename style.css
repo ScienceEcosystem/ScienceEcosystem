@@ -2196,3 +2196,26 @@ body.annot-erase .pdf-annot { cursor: crosshair; }
 .trend-row { display: grid; grid-template-columns: 2.6rem 1fr 3.6rem; align-items: center; gap: .5rem; }
 .trend-row .trend-bar { height: 8px; border-radius: 4px; background: var(--primary, #0284c7); min-width: 2px; justify-self: start; }
 .trend-row .muted { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Similar Papers Map hover card (scripts/paper.js buildNodeTooltipEl).
+   vis-network wraps it in its own .vis-tooltip box — beige, grey border,
+   white-space:nowrap — which drew a box around our card and let long
+   titles run out of it. Strip that box; the card is the only frame. */
+div.vis-tooltip {
+  padding: 0 !important; background: transparent !important; border: 0 !important;
+  box-shadow: none !important; white-space: normal !important;
+  font-family: Inter, system-ui, sans-serif !important; border-radius: 10px !important;
+}
+.graph-tip {
+  width: 300px; max-width: 80vw; box-sizing: border-box; padding: 12px 14px;
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .14); font-size: 12px; line-height: 1.4;
+  color: #0f172a; white-space: normal; overflow-wrap: anywhere; pointer-events: none;
+}
+
+/* Checklist marks on paper pages (scripts/paper.js statusMark) */
+.status-mark { flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 1.35rem; height: 1.35rem; border-radius: 50%; font-size: .8rem; font-weight: 700; line-height: 1; }
+.status-mark-yes { background: #dcfce7; color: #166534; }
+.status-mark-partial { background: #fef3c7; color: #92400e; }
+.status-mark-no { background: #f1f5f9; color: #64748b; }

@@ -12,6 +12,22 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Similar Papers Map + checklist marks looked unprofessional
+      (2026-12-13, user screenshot) — scripts/paper.js + style.css.
+      Hover card: vis-network wraps the title element in its own
+      .vis-tooltip (beige, grey border, white-space:nowrap) → a box around
+      our card, and long titles/journals ran out of it. style.css strips
+      div.vis-tooltip; the card (.graph-tip) is the only frame and wraps.
+      Labels: the main paper's label was white (#fff) on the white canvas
+      → invisible; now dark + bold. ~50 labels overprinted each other →
+      label the paper + 15 most-cited; all labels appear when zoomed in
+      (scale ≥ 1.4); larger font with a white halo; more node spacing
+      (springLength 150, avoidOverlap 1). graphDiv.__network exposes the
+      network for tests. Trust/reproducibility checklists mixed a ✅
+      emoji with plain-text "X"/"~" → one statusMark() (green ✓ / amber
+      – / grey ✕) in both. paper.js → v7.4, service worker → se-v20.
+      Verified in Chrome on W1996534460 (the user's paper).
+
 - [x] First-visit walkthrough (2026-12-13) — Playwright pass over 24
       pages as a signed-out visitor (desktop + phone), timing content and
       logging errors/failed requests. No horizontal overflow on phones, no

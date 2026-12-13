@@ -937,7 +937,7 @@
       var idAttr = i === 0 ? ' id="peerReviewIndicatorLabel"' : '';
       return '' +
         '<div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.5rem;">' +
-          '<span style="font-size:1.2rem;">'+ind.icon+'</span>' +
+          statusMark(ind.status) +
           '<span'+idAttr+' style="flex:1; color:'+(ind.status === "yes" ? "#333" : "#6b7280")+';">'+escapeHtml(ind.label)+'</span>' +
         '</div>';
     }).join('');
@@ -1284,7 +1284,7 @@
       '<div class="repro-checklist">' +
         result.checks.map(function(check){ return '' +
           '<div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.5rem;">' +
-            '<span style="font-size:1.2rem;">'+escapeHtml(check.icon || (check.status==="yes" ? "✅ " : (check.status==="partial" ? "~" : "X")))+'</span>' +
+            statusMark(check.status) +
             '<span style="flex:1; color:'+(check.status==="yes" ? "#333" : "#6b7280")+';">'+escapeHtml(check.label)+'</span>' +
           '</div>'; }).join('') +
       '</div>' +
@@ -1524,10 +1524,20 @@
     return visited;
   }
 
+  // One consistent mark for the trust/reproducibility checklists (they mixed
+  // a ✅ emoji with plain-text "X" and "~").
+  function statusMark(status){
+    var m = status === "yes" ? ["✓", "yes", "Yes"] : status === "partial" ? ["–", "partial", "Partly"] : ["✕", "no", "No"];
+    return '<span class="status-mark status-mark-'+m[1]+'" role="img" aria-label="'+m[2]+'">'+m[0]+'</span>';
+  }
+
   // ── Graph node tooltip (DOM element — vis-network renders it as HTML) ────────
   function buildNodeTooltipEl(w){
     var div = document.createElement("div");
-    div.style.cssText = "max-width:260px;font-family:Inter,system-ui,sans-serif;font-size:12px;padding:10px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);pointer-events:none;";
+    // vis-network puts this inside its own .vis-tooltip box (beige, grey
+    // border, white-space:nowrap) — style.css strips that box, and the
+    // card itself wraps, so long titles/journals stay inside it.
+    div.className = "graph-tip";
     var authors = (w.authorships||[]).slice(0,3).map(function(a){ return get(a,"author.display_name",""); }).filter(Boolean);
     var venue = get(w,"primary_location.source.display_name","") || get(w,"host_venue.display_name","") || "";
     var cites = get(w,"cited_by_count",0)||0;
@@ -1670,11 +1680,13 @@
     var keepSet = new Set();
 
     nodes.push({
-      id: main.id, label: shortCitation(main), title: buildNodeTooltipEl(main),
+      id: main.id, label: shortCitation(main), fullLabel: shortCitation(main), title: buildNodeTooltipEl(main),
       group:"main", paperId: main.id,
       value: Math.max(3, +get(main,"cited_by_count",0)),
       color:{ background:"#111827", border:"#6b7280", highlight:{ background:"#374151", border:"#9ca3af" } },
-      font:{ color:"#ffffff", size:13 }
+      // The label sits under the dot, on the white canvas — it was white
+      // text (#fff) and so invisible. Dark and bold instead.
+      font:{ color:"#0f172a", size:19, bold:true, face:"Inter, system-ui, sans-serif" }
     });
     keepSet.add(String(main.id));
 
@@ -1689,7 +1701,7 @@
       if (MIN_CITES && cites < MIN_CITES) continue;
       var col = yearColor(yr||minY, minY, maxY);
       nodes.push({
-        id: w.id, label: shortCitation(w), title: buildNodeTooltipEl(w),
+        id: w.id, label: shortCitation(w), fullLabel: shortCitation(w), title: buildNodeTooltipEl(w),
         group:"candidate", paperId: w.id, value: Math.max(1, cites), year: yr,
         color:{ background:col, border:col, highlight:{ background:col, border:"#0f172a" } }
       });
@@ -1728,16 +1740,33 @@
     var nodeIdsKept   = new Set(nodesFiltered.map(function(n){ return String(n.id); }));
     var edgesFiltered = edges.filter(function(ed){ return nodeIdsKept.has(String(ed.from)) && nodeIdsKept.has(String(ed.to)); });
 
+    // ~50 labels can't all fit in the box (they overprinted each other):
+    // label the paper itself + the 15 most-cited, the rest on zoom-in.
+    // Every node keeps its hover card.
+    var LABELLED = 15;
+    var labelledIds = new Set(nodesFiltered
+      .filter(function(n){ return n.group !== "main"; })
+      .sort(function(a, b){ return (b.value||0) - (a.value||0); })
+      .slice(0, LABELLED).map(function(n){ return String(n.id); }));
+    nodesFiltered.forEach(function(n){
+      if (n.group !== "main" && !labelledIds.has(String(n.id))) n.label = undefined;
+    });
+    var nodeSet = new vis.DataSet(nodesFiltered);
+
     var network = new vis.Network(graphDiv,
-      { nodes: new vis.DataSet(nodesFiltered), edges: new vis.DataSet(edgesFiltered) },
-      { nodes:{ shape:"dot", scaling:{min:8,max:36}, font:{size:13}, borderWidth:2 },
+      { nodes: nodeSet, edges: new vis.DataSet(edgesFiltered) },
+      { nodes:{ shape:"dot", scaling:{min:8,max:36}, borderWidth:2,
+                font:{ size:16, color:"#1e293b", face:"Inter, system-ui, sans-serif",
+                       strokeWidth:4, strokeColor:"#ffffff" } },
         edges:{ smooth:{type:"continuous"}, selectionWidth:2 },
         physics:{
           stabilization:{ enabled:true, iterations:200, updateInterval:30, fit:true },
           barnesHut:{ gravitationalConstant:-4000, springConstant:0.04,
-                      springLength:120, avoidOverlap:0.6, damping:0.25 }
+                      springLength:150, avoidOverlap:1, damping:0.25 }
         },
         interaction:{ hover:true, tooltipDelay:250, hideEdgesOnDrag:true } });
+
+    graphDiv.__network = network;   // for debugging/tests (node positions)
 
     // Freeze the graph once it has settled — stops endless jumping
     network.on("stabilizationIterationsDone", function(){
@@ -1745,6 +1774,17 @@
     });
 
     renderYearLegend(block, minY, maxY);
+
+    // Zoomed in far enough → room for every label; zoomed back out → top only.
+    var allLabelsShown = false;
+    network.on("zoom", function(){
+      var want = network.getScale() >= 1.4;
+      if (want === allLabelsShown) return;
+      allLabelsShown = want;
+      nodeSet.update(nodesFiltered
+        .filter(function(n){ return n.group !== "main" && !labelledIds.has(String(n.id)); })
+        .map(function(n){ return { id: n.id, label: want ? n.fullLabel : "" }; }));
+    });
 
     // Single click → show info panel (or hide it when clicking canvas)
     network.on("click", function(params){
