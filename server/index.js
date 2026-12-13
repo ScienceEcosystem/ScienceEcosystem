@@ -234,6 +234,9 @@ app.use((req, res, next) => {
   const raw = req.path;
   // Skip bot probes, assets, API routes, non-page files
   if (isBotProbe(raw)) return next();
+  // The keep-awake monitor (UptimeRobot, every 5 min) would otherwise add
+  // ~288 fake homepage views a day to the admin chart.
+  if (/UptimeRobot/i.test(req.get("user-agent") || "")) return next();
   if (raw.startsWith("/api/") || raw.startsWith("/assets/") || raw.startsWith("/auth/")
       || raw.startsWith("/uploads/") || (raw.includes(".") && !raw.endsWith(".html"))) return next();
   const page = raw.replace(/\.html$/, "") || "/";
