@@ -1503,6 +1503,234 @@
         </div>
       `;
       container.appendChild(div);
+      // Structure + interaction network for the same protein
+      loadAlphaFoldInto(div, d.accession);
+      if (d.taxon_id) loadStringInto(div, d.accession, d.taxon_id);
+    } catch (_) {}
+  }
+
+  // ── AlphaFold predicted structure (inside the UniProt panel) ──────────────
+  const PLDDT_COLORS = { veryHigh: "#0053D6", confident: "#65CBF3", low: "#FFDB13", veryLow: "#FF7D45" };
+  function plddtColor(b) {
+    return b >= 90 ? PLDDT_COLORS.veryHigh : b >= 70 ? PLDDT_COLORS.confident : b >= 50 ? PLDDT_COLORS.low : PLDDT_COLORS.veryLow;
+  }
+  let _3dmolPromise = null;
+  function ensure3Dmol() {
+    if (window.$3Dmol) return Promise.resolve(window.$3Dmol);
+    if (_3dmolPromise) return _3dmolPromise;
+    _3dmolPromise = new Promise((resolve, reject) => {
+      const sc = document.createElement("script");
+      sc.src = "https://cdn.jsdelivr.net/npm/3dmol@2.4.2/build/3Dmol-min.js";
+      sc.onload = () => window.$3Dmol ? resolve(window.$3Dmol) : reject(new Error("3Dmol missing"));
+      sc.onerror = () => { _3dmolPromise = null; reject(new Error("3Dmol failed to load")); };
+      document.head.appendChild(sc);
+    });
+    return _3dmolPromise;
+  }
+  async function loadAlphaFoldInto(panel, acc) {
+    try {
+      const resp = await fetch("/api/integrations/alphafold?acc=" + encodeURIComponent(acc));
+      if (!resp.ok) return;
+      const d = await resp.json();
+      const f = d.fractions || {};
+      const pct = (x) => Math.round((x || 0) * 100);
+      const seg = (k, label) => f[k] ? `<div style="width:${pct(f[k])}%;background:${PLDDT_COLORS[k]};" title="${label}: ${pct(f[k])}%"></div>` : "";
+      const box = document.createElement("div");
+      box.className = "int-sub";
+      box.innerHTML = `
+        <p class="woc-section-label">Predicted 3D structure · AlphaFold</p>
+        <p style="font-size:.83rem;margin:.1rem 0 .4rem;color:#374151;">Average confidence (pLDDT) <strong>${d.meanPlddt != null ? Number(d.meanPlddt).toFixed(0) : "?"}</strong>/100. How sure the prediction is, residue by residue:</p>
+        <div class="af-bar" role="img" aria-label="Confidence: very high ${pct(f.veryHigh)}%, confident ${pct(f.confident)}%, low ${pct(f.low)}%, very low ${pct(f.veryLow)}%">${seg("veryHigh","Very high (>90)")}${seg("confident","Confident (70–90)")}${seg("low","Low (50–70)")}${seg("veryLow","Very low (<50)")}</div>
+        <div class="af-legend">
+          <span><i style="background:${PLDDT_COLORS.veryHigh}"></i>Very high ${pct(f.veryHigh)}%</span>
+          <span><i style="background:${PLDDT_COLORS.confident}"></i>Confident ${pct(f.confident)}%</span>
+          <span><i style="background:${PLDDT_COLORS.low}"></i>Low ${pct(f.low)}%</span>
+          <span><i style="background:${PLDDT_COLORS.veryLow}"></i>Very low ${pct(f.veryLow)}%</span>
+        </div>
+        <div class="af-viewer" hidden></div>
+        <div class="woc-footer" style="margin-top:.5rem;">
+          <button type="button" class="btn btn-secondary af-show" style="font-size:.82rem;">Show 3D model</button>
+          <a href="${escapeHtml(d.pageUrl)}" target="_blank" rel="noopener" style="font-size:.82rem;margin-left:.5rem;">AlphaFold entry ↗</a>
+        </div>`;
+      panel.appendChild(box);
+      const btn = box.querySelector(".af-show");
+      const view = box.querySelector(".af-viewer");
+      btn.addEventListener("click", async () => {
+        if (!view.hidden) { view.hidden = true; btn.textContent = "Show 3D model"; return; }
+        btn.disabled = true; btn.textContent = "Loading model…";
+        try {
+          const [lib, pdb] = await Promise.all([ensure3Dmol(), fetch(d.modelUrl).then(r => { if (!r.ok) throw new Error("model " + r.status); return r.text(); })]);
+          view.hidden = false;
+          if (!view._viewer) {
+            const v = lib.createViewer(view, { backgroundColor: "white" });
+            v.addModel(pdb, "pdb");
+            v.setStyle({}, { cartoon: { colorfunc: (atom) => plddtColor(atom.b) } });
+            v.zoomTo(); v.render();
+            view._viewer = v;
+          } else { view._viewer.resize(); view._viewer.render(); }
+          btn.textContent = "Hide 3D model";
+        } catch (e) {
+          btn.textContent = "3D model unavailable — open AlphaFold";
+          console.warn("AlphaFold 3D:", e.message);
+        } finally { btn.disabled = false; }
+      });
+    } catch (_) {}
+  }
+
+  // ── STRING protein interaction partners (inside the UniProt panel) ─────────
+  async function loadStringInto(panel, acc, taxon) {
+    try {
+      const resp = await fetch(`/api/integrations/string?acc=${encodeURIComponent(acc)}&taxon=${encodeURIComponent(taxon)}`);
+      if (!resp.ok) return;
+      const d = await resp.json();
+      const chips = d.partners.map(p => `<span class="int-chip" title="STRING confidence ${p.score}">${escapeHtml(p.name)} <span class="muted">${Number(p.score).toFixed(2)}</span></span>`).join(" ");
+      const box = document.createElement("div");
+      box.className = "int-sub";
+      box.innerHTML = `
+        <p class="woc-section-label">Interaction partners · STRING</p>
+        <p style="font-size:.83rem;margin:.1rem 0 .4rem;color:#374151;">Proteins ${escapeHtml(d.name)} is known or predicted to work with (score 0–1: how strong the evidence is).</p>
+        <div class="int-chips">${chips}</div>
+        <a href="${escapeHtml(d.pageUrl)}" target="_blank" rel="noopener" class="string-img-link" title="Open the interactive network on STRING">
+          <img src="${escapeHtml(d.imageUrl)}" alt="STRING interaction network of ${escapeHtml(d.name)} and its ${d.partners.length} main partners" loading="lazy" class="string-img">
+        </a>
+        <p class="muted" style="font-size:.75rem;margin:.25rem 0 0;">Lines: evidence type (experiments, databases, co-expression, text mining…). <a href="${escapeHtml(d.pageUrl)}" target="_blank" rel="noopener">Interactive network on STRING ↗</a></p>`;
+      panel.appendChild(box);
+    } catch (_) {}
+  }
+
+  // ── PhyloPic silhouette (side panel, species pages) ───────────────────────
+  const BINOMIAL_RE = /^[A-Z][a-z]+ [a-z][a-z-]+$/;
+  async function loadPhyloPicData(speciesName) {
+    if (!BINOMIAL_RE.test((speciesName || "").trim())) return;
+    try {
+      const resp = await fetch("/api/integrations/phylopic?name=" + encodeURIComponent(speciesName.trim()));
+      if (!resp.ok) return;
+      const d = await resp.json();
+      const box = $("phylopicBox");
+      if (!box) return;
+      const lic = d.license || "";
+      const licName = /publicdomain\/zero/.test(lic) ? "CC0" : /publicdomain\/mark/.test(lic) ? "Public domain"
+        : /by-nc-sa/.test(lic) ? "CC BY-NC-SA" : /by-nc/.test(lic) ? "CC BY-NC" : /by-sa/.test(lic) ? "CC BY-SA" : /by/.test(lic) ? "CC BY" : "licence";
+      box.innerHTML = `
+        <a href="${escapeHtml(d.pageUrl)}" target="_blank" rel="noopener" title="Silhouette on PhyloPic">
+          <img src="${escapeHtml(d.image)}" alt="Silhouette of ${escapeHtml(d.depicted)}" class="phylopic-img" loading="lazy">
+        </a>
+        <p class="muted phylopic-credit">${d.exact ? "" : `Silhouette of a related species, <em>${escapeHtml(d.depicted)}</em> · `}${d.contributor ? escapeHtml(d.contributor) + ", " : ""}<a href="${escapeHtml(lic)}" target="_blank" rel="noopener">${licName}</a> · <a href="${escapeHtml(d.pageUrl)}" target="_blank" rel="noopener">PhyloPic</a></p>`;
+      box.style.display = "";
+    } catch (_) {}
+  }
+
+  // ── Open Tree of Life: closest relatives as a small tree ───────────────────
+  function drawCladogram(tree, focal) {
+    const ROW = 20, STEP = 16, LABEL_W = 230;
+    const height = (n) => n.children.length ? 1 + Math.max(...n.children.map(height)) : 0;
+    const H = height(tree);
+    let row = 0;
+    const lines = [], labels = [];
+    function place(n) {
+      if (!n.children.length) {
+        n._x = H * STEP; n._y = row++ * ROW + 12;
+      } else {
+        n.children.forEach(place);
+        n._x = (H - height(n)) * STEP;
+        n._y = (n.children[0]._y + n.children[n.children.length - 1]._y) / 2;
+      }
+    }
+    place(tree);
+    const pad = 8;
+    function draw(n) {
+      if (n.children.length) {
+        lines.push(`M${n._x + pad},${n.children[0]._y}V${n.children[n.children.length - 1]._y}`);
+        n.children.forEach((c) => { lines.push(`M${n._x + pad},${c._y}H${c._x + pad}`); draw(c); });
+      } else {
+        const isFocal = n.name === focal;
+        const href = "topic.html?id=" + encodeURIComponent(n.name.replace(/ /g, "_"));
+        labels.push(`<a href="${href}"><text x="${n._x + pad + 5}" y="${n._y + 4}" class="ct-tip${isFocal ? " ct-focal" : ""}">${escapeHtml(n.name)}</text></a>`);
+        if (isFocal) labels.push(`<circle cx="${n._x + pad}" cy="${n._y}" r="3.5" class="ct-dot"/>`);
+      }
+    }
+    draw(tree);
+    const w = H * STEP + pad + LABEL_W, h = row * ROW + 6;
+    return `<svg viewBox="0 0 ${w} ${h}" width="100%" style="max-width:${w}px;" role="img" aria-label="Tree of ${row} closely related species">
+      <path d="${lines.join("")}" class="ct-line"/>${labels.join("")}</svg>`;
+  }
+  async function loadOpenTreeData(speciesName) {
+    if (!BINOMIAL_RE.test((speciesName || "").trim())) return;
+    try {
+      const resp = await fetch("/api/integrations/opentree?name=" + encodeURIComponent(speciesName.trim()));
+      if (!resp.ok) return;
+      const d = await resp.json();
+      const block = $("fieldDataBlock");
+      const container = $("inatContent");
+      if (!block || !container) return;
+      const div = document.createElement("div");
+      div.className = "inat-panel";
+      div.innerHTML = `
+        <div class="inat-header">
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="flex-shrink:0;"><rect width="20" height="20" rx="3" fill="#14532d"/><path d="M10 16V9M10 9L5 4M10 9l5-5M7.5 6.5L10 4" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>
+          <span class="inat-title">Closest relatives · Open Tree of Life</span>
+        </div>
+        <p class="muted" style="font-size:.82rem;margin:.25rem 0 .5rem;">Where <em>${escapeHtml(d.name)}</em> sits among its ${d.tips - 1} closest relatives${d.clade ? ` (${escapeHtml(d.clade)})` : ""}, from Open Tree's synthesis of published phylogenies. Branch lengths are not to scale. Click a name to open its page.</p>
+        <div class="cladogram">${drawCladogram(d.tree, d.name)}</div>
+        <div class="woc-footer" style="margin-top:.5rem;">
+          <a href="${escapeHtml(d.pageUrl)}" target="_blank" rel="noopener" class="btn btn-secondary" style="font-size:.82rem;">Explore the full tree →</a>
+        </div>`;
+      container.appendChild(div);
+      block.style.display = "";
+    } catch (_) {}
+  }
+
+  // ── WHO Global Health Observatory (disease and country topics) ────────────
+  function whoFmt(v, unit, compact) {
+    if (v == null) return "–";
+    if (unit === "count") return v >= 1e6 ? (v / 1e6).toFixed(1) + (compact ? "M" : " million") : Math.round(v).toLocaleString();
+    if (unit === "%") return Number(v).toFixed(1) + "%";
+    return Number(v).toFixed(v >= 100 ? 0 : 1);
+  }
+  function miniSpark(series) {
+    if (!series || series.length < 3) return "";
+    const w = 220, h = 44, pad = 4;
+    const vals = series.map(p => p.value);
+    const max = Math.max(...vals), min = Math.min(0, ...vals);
+    const y0 = series[0].year, y1 = series[series.length - 1].year;
+    const pts = series.map(p => `${Math.round(pad + (w - 2 * pad) * (p.year - y0) / Math.max(1, y1 - y0))},${Math.round(h - pad - (h - 2 * pad) * (p.value - min) / Math.max(1e-9, max - min))}`).join(" ");
+    return `<div class="who-spark"><svg width="${w}" height="${h}" role="img" aria-label="Trend ${y0}–${y1}"><polyline points="${pts}" fill="none" stroke="#0369a1" stroke-width="2"/></svg><div class="muted" style="font-size:.7rem;display:flex;justify-content:space-between;width:${w}px;"><span>${y0}</span><span>${y1}</span></div></div>`;
+  }
+  async function loadWhoData(displayName) {
+    try {
+      const resp = await fetch("/api/integrations/who?name=" + encodeURIComponent(displayName.trim()));
+      if (!resp.ok) return;
+      const d = await resp.json();
+      const block = $("fieldDataBlock");
+      const container = $("inatContent");
+      if (!block || !container) return;
+      let body = "";
+      if (d.kind === "country") {
+        body = `<div class="woc-stats-grid">${d.indicators.map(i => `
+          <div class="woc-stat"><div class="woc-stat-value" style="font-size:1.1rem;">${whoFmt(i.value, i.unit)}</div><div class="woc-stat-label">${escapeHtml(i.label)} (${i.year})</div></div>`).join("")}</div>
+          <div class="woc-footer" style="margin-top:.75rem;"><a href="${escapeHtml(d.url)}" target="_blank" rel="noopener" class="btn btn-secondary" style="font-size:.82rem;">WHO country data →</a></div>`;
+      } else {
+        body = d.indicators.map(i => {
+          const maxTop = i.top && i.top.length ? i.top[0].value || 1 : 1;
+          const bars = (i.top || []).map(c => `<div class="woc-bar-row"><span class="woc-bar-label">${escapeHtml(c.country)}</span><div class="woc-bar-track"><div class="woc-bar-fill" style="width:${Math.max(2, Math.round(c.value / maxTop * 100))}%"></div></div><span class="woc-bar-count">${whoFmt(c.value, i.unit, true)}</span></div>`).join("");
+          return `<div class="int-sub">
+            <p class="woc-section-label"><a href="${escapeHtml(i.url)}" target="_blank" rel="noopener" style="color:inherit;">${escapeHtml(i.label)}</a></p>
+            ${i.latest ? `<div class="who-row"><div><div class="woc-stat-value" style="font-size:1.2rem;">${whoFmt(i.latest.value, i.unit)}</div><div class="woc-stat-label">World, ${i.latest.year}</div></div>${miniSpark(i.series)}</div>` : ""}
+            ${bars ? `<p class="muted" style="font-size:.75rem;margin:.5rem 0 .2rem;">Highest country values (latest year each)${i.countries ? ` · ${i.countries} countries reporting` : ""}</p><div class="woc-bars">${bars}</div>` : ""}
+          </div>`;
+        }).join("");
+      }
+      const div = document.createElement("div");
+      div.className = "inat-panel";
+      div.innerHTML = `
+        <div class="inat-header">
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="flex-shrink:0;"><rect width="20" height="20" rx="3" fill="#0369a1"/><text x="10" y="14" text-anchor="middle" font-size="7" font-family="sans-serif" font-weight="bold" fill="#fff">WHO</text></svg>
+          <span class="inat-title">World Health Organization${d.kind === "country" ? " · " + escapeHtml(displayName) : ""}</span>
+        </div>
+        ${body}
+        <p class="muted" style="font-size:.75rem;margin:.5rem 0 0;">Data: <a href="https://www.who.int/data/gho" target="_blank" rel="noopener">WHO Global Health Observatory</a>. Many numbers are WHO estimates and are revised over time.</p>`;
+      container.appendChild(div);
+      block.style.display = "";
     } catch (_) {}
   }
 
@@ -2651,6 +2879,8 @@
         loadIucnData(speciesName),
         loadEbirdData(speciesName),
         loadXenoCantoData(speciesName),
+        loadPhyloPicData(speciesName),
+        loadOpenTreeData(speciesName),
         // Tier 3 — beyond species pages (compounds, structures, exoplanets,
         // datasets) — these key off the page's own title, not the resolved
         // scientific name, since they're not species-specific.
@@ -2664,6 +2894,7 @@
         loadClinicalTrialsData(baseTopicName),
         loadWikidataData(baseTopicName), // also chains into loadEarthquakeData + loadGeonamesData when the entity has coordinates
         loadWorldBankData(baseTopicName),
+        loadWhoData(baseTopicName),
       ];
       showFieldDataHintIfSlow(fieldDataPromises);
       // Topic synthesis (non-blocking — only fires when Anthropic key is configured)

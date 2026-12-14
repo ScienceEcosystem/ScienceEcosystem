@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sample Size &amp; Power Calculator — free, like G*Power | ScienceEcosystem</title>
+  <meta name="description" content="Free sample size and power calculator for t-tests, paired tests, ANOVA, correlation, proportions and chi-square. Exact results (same as G*Power), a power curve and a ready-to-paste methods sentence." />
+  <link rel="stylesheet" href="assets/fonts/fonts.css" />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="manifest" href="/manifest.json"/>
+  <meta name="theme-color" content="#0f172a"/>
+  <link rel="canonical" href="https://scienceecosystem.org/sample-size.html" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <nav class="app-nav" role="navigation" aria-label="Primary">
+  <div class="nav-inner container">
+    <div class="logo">
+      <a href="index.html" aria-label="ScienceEcosystem Home">
+        <img src="assets/logos_se/logo_name.png" alt="ScienceEcosystem" />
+      </a>
+    </div>
+    <div class="nav-center">
+      <form class="nav-search" role="search" aria-label="Site search" onsubmit="handleSearch('searchInput'); return false;">
+        <label class="visually-hidden" for="searchInput">Search</label>
+        <input id="searchInput" class="input input-pill" type="text" placeholder="Search..." onkeydown="if(event.key==='Enter') handleSearch('searchInput')"/>
+      </form>
+    </div>
+    <div class="nav-right">
+      <a class="nav-link" href="about.html">About</a>
+      <div class="nav-dropdown">
+        <button class="nav-link nav-dropdown-toggle" type="button" aria-haspopup="true" aria-expanded="false">Tools<span class="nav-chevron">▾</span></button>
+        <div class="nav-dropdown-menu">
+          <a class="nav-dropdown-item" href="journal-finder.html">Journal finder</a>
+          <a class="nav-dropdown-item" href="research-tools.html">Tools finder</a>
+          <a class="nav-dropdown-item" href="reference-checker.html">Reference checker</a>
+          <a class="nav-dropdown-item" href="sample-size.html">Sample size &amp; power</a>
+          <a class="nav-dropdown-item" href="randomizer.html">Randomizer</a>
+        </div>
+      </div>
+      <a id="profileLink" class="nav-link" href="user-profile.html" style="display:none;"></a>
+      <a id="orcidLoginBtn" class="btn btn-orcid" href="/auth/orcid/login" aria-label="Login with ORCID" style="display:inline-flex;">
+        <span>Login with</span>
+        <img class="orcid-icon" src="assets/logos/orcid.png" alt="ORCID" />
+      </a>
+      <button id="logoutBtn" class="btn" style="display:none;">Logout</button>
+    </div>
+  </div>
+  </nav>
+
+  <main id="main" class="container">
+    <header class="page-header hero">
+      <h1>Sample Size &amp; Power Calculator</h1>
+      <p class="lead">How many participants, plots or samples do you need? Pick your test, enter the effect you expect, and get the sample size, a power curve, and a sentence for your methods section. The calculations are exact and give the same answers as G*Power.</p>
+    </header>
+
+    <div class="ss-layout">
+    <section class="panel ss-form" id="ssForm" aria-label="Calculator settings">
+      <div class="ss-row">
+        <label for="ssTest" class="ss-label">What do you want to test?</label>
+        <select id="ssTest" class="input">
+          <option value="t2">Difference between two groups (independent t-test)</option>
+          <option value="tp">Before/after or matched pairs (paired t-test)</option>
+          <option value="anova">Differences between 3 or more groups (one-way ANOVA)</option>
+          <option value="corr">Correlation between two variables</option>
+          <option value="prop">Difference between two proportions or percentages</option>
+          <option value="chi">Association in a table of counts (chi-square)</option>
+        </select>
+      </div>
+
+      <fieldset class="ss-row ss-mode">
+        <legend class="ss-label">Calculate</legend>
+        <label><input type="radio" name="ssMode" value="n" checked> Sample size needed</label>
+        <label><input type="radio" name="ssMode" value="power"> Power for a sample size I have</label>
+      </fieldset>
+
+      <div class="ss-row" id="ssEffectRow">
+        <label for="ssEffect" class="ss-label" id="ssEffectLabel">Cohen's d</label>
+        <input id="ssEffect" class="input ss-num" type="number" step="0.01" min="0" value="0.5" inputmode="decimal">
+        <div class="ss-bench-row" id="ssBench"></div>
+        <p class="muted ss-hint" id="ssEffectHint"></p>
+        <details class="ss-helper" id="ssHelperMeans"><summary>Work it out from means and standard deviations</summary>
+          <div class="ss-grid4">
+            <label>Mean group 1<input id="ssM1" class="input" type="number" step="any"></label>
+            <label>Mean group 2<input id="ssM2" class="input" type="number" step="any"></label>
+            <label>SD group 1<input id="ssSd1" class="input" type="number" step="any" min="0"></label>
+            <label>SD group 2 <span class="muted">(optional)</span><input id="ssSd2" class="input" type="number" step="any" min="0"></label>
+          </div>
+          <p class="muted ss-hint">Take them from a pilot study or a similar published study.</p>
+        </details>
+        <details class="ss-helper" id="ssHelperPaired"><summary>Work it out from the differences</summary>
+          <div class="ss-grid4">
+            <label>Mean difference<input id="ssMdiff" class="input" type="number" step="any"></label>
+            <label>SD of the differences<input id="ssSdDiff" class="input" type="number" step="any" min="0"></label>
+          </div>
+        </details>
+        <details class="ss-helper" id="ssHelperEta"><summary>Work it out from η² (eta squared)</summary>
+          <div class="ss-grid4"><label>η²<input id="ssEta" class="input" type="number" step="0.001" min="0" max="0.99"></label></div>
+        </details>
+      </div>
+
+      <div class="ss-row" id="ssPropRow" hidden>
+        <span class="ss-label">Expected proportions</span>
+        <div class="ss-grid4">
+          <label>Group 1<input id="ssP1" class="input" type="number" step="0.01" min="0" max="1" value="0.5"></label>
+          <label>Group 2<input id="ssP2" class="input" type="number" step="0.01" min="0" max="1" value="0.65"></label>
+        </div>
+        <p class="muted ss-hint" id="ssPropHint"></p>
+      </div>
+
+      <div class="ss-grid4">
+        <div class="ss-row"><label for="ssAlpha" class="ss-label">Significance level α</label>
+          <input id="ssAlpha" class="input" type="number" step="0.005" min="0.001" max="0.2" value="0.05"></div>
+        <div class="ss-row" id="ssPowerRow"><label for="ssPower" class="ss-label">Power (1 − β)</label>
+          <input id="ssPower" class="input" type="number" step="0.05" min="0.5" max="0.99" value="0.8"></div>
+        <div class="ss-row" id="ssNRow" hidden><label for="ssN" class="ss-label" id="ssNLabel">Sample size</label>
+          <input id="ssN" class="input" type="number" step="1" min="2" value="30"></div>
+        <div class="ss-row" id="ssTailsRow"><label for="ssTails" class="ss-label">Hypothesis</label>
+          <select id="ssTails" class="input"><option value="2">Two-tailed (a difference either way)</option><option value="1">One-tailed (one direction only)</option></select></div>
+        <div class="ss-row" id="ssRatioRow"><label for="ssRatio" class="ss-label">Group 2 size ÷ group 1</label>
+          <input id="ssRatio" class="input" type="number" step="0.1" min="0.05" max="20" value="1"></div>
+        <div class="ss-row" id="ssGroupsRow" hidden><label for="ssGroups" class="ss-label">Number of groups</label>
+          <input id="ssGroups" class="input" type="number" step="1" min="2" max="100" value="3"></div>
+        <div class="ss-row" id="ssDfRow" hidden><label for="ssDf" class="ss-label">Degrees of freedom</label>
+          <input id="ssDf" class="input" type="number" step="1" min="1" value="1"></div>
+        <div class="ss-row" id="ssDropoutRow"><label for="ssDropout" class="ss-label">Expected dropout %</label>
+          <input id="ssDropout" class="input" type="number" step="1" min="0" max="90" value="0"></div>
+      </div>
+    </section>
+
+    <section class="panel ss-out" aria-live="polite">
+      <h2 class="ss-out-h">Result</h2>
+      <div id="ssResult"></div>
+    </section>
+    </div>
+
+    <section class="panel ss-notes">
+      <h2>Good to know</h2>
+      <ul>
+        <li><strong>Where does the effect size come from?</strong> Best: a pilot study or earlier studies on the same question. Cohen's small/medium/large are rough conventions, not a substitute; published effects are often inflated, so be modest.</li>
+        <li><strong>Power 0.80</strong> means an 80% chance of finding the effect if it is really this large. Many funders now ask for 0.90.</li>
+        <li><strong>Several tests or outcomes?</strong> Divide α by the number of tests (Bonferroni) and calculate again.</li>
+        <li><strong>Methods:</strong> t-tests, ANOVA and chi-square use the exact noncentral t, F and χ² distributions, as G*Power does. Correlation uses Fisher's z (as R's <code>pwr.r.test</code>); two proportions use the arcsine transformation (Cohen's h, as <code>pwr.2p.test</code>). Results were checked against R.</li>
+        <li>Everything is calculated in your browser; nothing is sent to our server.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>&copy; <span class="js-year"></span> ScienceEcosystem. All rights reserved.</p>
+      <p><a class="footer-link" href="mailto:info@scienceecosystem.org">info@scienceecosystem.org</a> &nbsp;·&nbsp; <a class="footer-link" href="privacy.html">Privacy policy</a> &nbsp;·&nbsp; <a class="footer-link" href="terms.html">Terms of service</a></p>
+      <p class="footer-tagline">Open science, reimagined, for researchers, by researchers.</p>
+    </div>
+  </footer>
+
+  <script src="scripts/search.js" defer></script>
+  <script src="scripts/components.js" defer></script>
+  <script src="scripts/session.js" defer></script>
+  <script src="scripts/stats-lib.js" defer></script>
+  <script src="scripts/power-calc.js" defer></script>
+  <script src="scripts/sample-size.js" defer></script>
+  <script src="scripts/year.js" defer></script>
+</body>
+</html>

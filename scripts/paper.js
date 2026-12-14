@@ -697,7 +697,9 @@
       badge(p.id,      "OpenAlex"),
       // Populated async by checkLivingPaperChip() once a linked repo is
       // confirmed to actually publish an evidence.json — hidden until then.
-      '<a id="livingPaperChip" class="badge" href="#" style="display:none;background:#fffbeb;border-color:#fde68a;color:#92400e;font-weight:600;" title="Full text with claims linked to the code and data that produced them">◆ Living version</a>'
+      '<a id="livingPaperChip" class="badge" href="#" style="display:none;background:#fffbeb;border-color:#fde68a;color:#92400e;font-weight:600;" title="Full text with claims linked to the code and data that produced them">◆ Living version</a>',
+      // Filled by checkVersionChip(): preprint ↔ published version
+      '<a id="versionChip" class="badge version-chip" href="#" style="display:none;"></a>'
     ];
 
     var aList = authorLinksList(p.authorships);
@@ -2041,7 +2043,8 @@
       var gh = (x.provenance === "GitHub" && x.stars !== undefined)
         ? (' <span class="muted">★ ' + x.stars + (x.language ? (" · " + escapeHtml(x.language)) : "") + '</span>')
         : '';
-      rows.push('<li class="ro-item">'+conf+typ+' <a href="'+escapeHtml(url)+'" target="_blank" rel="noopener">'+escapeHtml(x.title || x.doi || "Item")+'</a>'+ver+lic+doi+gh+' '+prov+repo+'</li>');
+      var ghRepo = (String(url).match(/^https?:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?(?:[#?].*)?$/) || [])[1] || "";
+      rows.push('<li class="ro-item"'+(ghRepo ? ' data-gh-repo="'+escapeHtml(ghRepo)+'"' : '')+'>'+conf+typ+' <a href="'+escapeHtml(url)+'" target="_blank" rel="noopener">'+escapeHtml(x.title || x.doi || "Item")+'</a>'+ver+lic+doi+gh+' '+prov+repo+'</li>');
     }
     var suppHtml = "";
     if (Array.isArray(__SUPP_LINKS__) && __SUPP_LINKS__.length){
@@ -2051,6 +2054,143 @@
       suppHtml = '<h3 style="margin-top:1rem;">Supplementary / Publisher Links</h3><ul>'+suppRows2+'</ul>';
     }
     $("objectsBlock").innerHTML = '<h2>Research Objects</h2><ul>'+rows.join("")+'</ul>' + suppHtml;
+  }
+
+  // ---------- Outside tools built in (server/integrations.js) ----------
+  // Preprint ↔ published version. Server first (bioRxiv/medRxiv + Crossref
+  // relations); otherwise an earlier version OpenAlex lists on a preprint server.
+  async function checkVersionChip(p){
+    var chip = $("versionChip");
+    if (!chip) return;
+    function show(text, href, title, external){
+      chip.textContent = text;
+      chip.href = href;
+      chip.title = title;
+      if (external) { chip.target = "_blank"; chip.rel = "noopener"; }
+      chip.style.display = "";
+      __HEADER_HTML_SNAPSHOT__ = $("paperHeaderMain").innerHTML;
+    }
+    var doi = normalizeDOI(doiFromWork(p));
+    if (doi) {
+      try {
+        var r = await fetch("/api/integrations/preprint?doi=" + encodeURIComponent(doi));
+        if (r.ok) {
+          var d = await r.json();
+          if (d.role === "preprint" && d.published && d.published.doi) {
+            var yr = d.published.date ? " " + String(d.published.date).slice(0,4) : "";
+            return show("Published version" + (d.published.journal ? ": " + d.published.journal : "") + yr + " →",
+              "paper.html?id=" + encodeURIComponent("doi:" + d.published.doi),
+              "This preprint was later published (source: " + d.source + ")");
+          }
+          if (d.role === "published" && d.preprint && d.preprint.doi) {
+            var py = d.preprint.date ? ", " + String(d.preprint.date).slice(0,4) : "";
+            // External: OpenAlex usually merges a preprint into its published
+            // work, so paper.html?id=<preprint DOI> would open this same page.
+            return show("Preprint" + (d.preprint.platform ? " (" + d.preprint.platform + py + ")" : "") + " ↗",
+              "https://doi.org/" + d.preprint.doi,
+              "An earlier preprint version of this paper (source: " + d.source + ")", true);
+          }
+        }
+      } catch(_) {}
+    }
+    // OpenAlex: an earlier (submitted) version on a preprint server
+    var venue = get(p,"primary_location.source.display_name","");
+    var vtype = get(p,"primary_location.source.type","");
+    if (isPreprintVenue(venue, vtype)) return;
+    var locs = Array.isArray(p.locations) ? p.locations : [];
+    var pre = locs.find(function(l){
+      if (!l || l.version !== "submittedVersion" || !l.landing_page_url) return false;
+      var name = get(l,"source.display_name","");
+      return /arxiv|biorxiv|medrxiv|ssrn|research square|preprints\.org|chemrxiv|psyarxiv|osf preprints|eartharxiv|socarxiv|authorea/i.test(name);
+    });
+    if (pre) show("Preprint (" + get(pre,"source.display_name","preprint") + ") ↗", pre.landing_page_url, "An earlier preprint version of this paper", true);
+  }
+
+  // arXiv id from OpenAlex (an arXiv location, or the arXiv DOI 10.48550/arXiv.X)
+  function arxivIdFromWork(p){
+    var locs = Array.isArray(p.locations) ? p.locations : [];
+    for (var i=0;i<locs.length;i++){
+      var u = String((locs[i] && (locs[i].landing_page_url || locs[i].pdf_url)) || "");
+      var m = u.match(/arxiv\.org\/(?:abs|pdf)\/([0-9]{4}\.[0-9]{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/[0-9]{7})/i);
+      if (m) return m[1].replace(/v\d+$/i, "");
+    }
+    var doi = String(doiFromWork(p) || "");
+    var dm = doi.match(/10\.48550\/arxiv\.([0-9]{4}\.[0-9]{4,5})/i);
+    return dm ? dm[1] : "";
+  }
+
+  function fmtCount(n){
+    if (n == null) return "";
+    if (n >= 1e6) return (n/1e6).toFixed(n >= 1e7 ? 0 : 1) + "M";
+    if (n >= 1e3) return (n/1e3).toFixed(n >= 1e4 ? 0 : 1) + "k";
+    return String(n);
+  }
+
+  // Hugging Face models / datasets / Spaces that cite this paper
+  async function loadHuggingFace(p){
+    var block = $("hfBlock");
+    if (!block) return;
+    var arxiv = arxivIdFromWork(p);
+    var field = get(p,"primary_topic.field.display_name","") || "";
+    var title = p.display_name || p.title || "";
+    // Without an arXiv id, only look up computing / maths papers by title
+    if (!arxiv && !/computer|mathemat|engineering|decision|neuro|linguist/i.test(field)) return;
+    if (!arxiv && title.length < 12) return;
+    var url = "/api/integrations/huggingface?" + (arxiv ? "arxiv=" + encodeURIComponent(arxiv) : "title=" + encodeURIComponent(title));
+    try {
+      var r = await fetch(url);
+      if (!r.ok) return;
+      var d = await r.json();
+      function group(label, g, icon){
+        if (!g || !g.total) return "";
+        var items = g.items.map(function(x){
+          var meta = [];
+          if (x.task) meta.push(escapeHtml(x.task.replace(/-/g," ")));
+          if (x.downloads) meta.push("↓ " + fmtCount(x.downloads));
+          if (x.likes) meta.push("♥ " + fmtCount(x.likes));
+          return '<li><a href="'+escapeHtml(x.url)+'" target="_blank" rel="noopener">'+escapeHtml(x.id)+'</a>'
+            + (meta.length ? ' <span class="muted">'+meta.join(" · ")+'</span>' : '') + '</li>';
+        }).join("");
+        var more = g.total > g.items.length ? ' <span class="muted">(showing '+g.items.length+' of '+(g.more ? g.total+'+' : g.total)+')</span>' : '';
+        return '<h3 class="hf-h">'+icon+' '+label+' ('+(g.more ? g.total+'+' : g.total)+')'+more+'</h3><ul class="hf-list">'+items+'</ul>';
+      }
+      block.innerHTML = '<h2>Models &amp; data on Hugging Face</h2>'
+        + '<p class="muted" style="font-size:.85rem;margin-top:-.25rem;">Machine-learning models, datasets and demo apps on Hugging Face that cite this paper'
+        + (arxiv ? ' (arXiv ' + escapeHtml(d.arxiv) + ')' : '') + '. Most-downloaded first.</p>'
+        + group("Models", d.models, "🧠")
+        + group("Datasets", d.datasets, "🗂")
+        + group("Spaces (demo apps)", d.spaces, "🚀")
+        + '<p class="muted" style="font-size:.8rem;margin:.5rem 0 0;">Data: <a href="https://huggingface.co" target="_blank" rel="noopener">Hugging Face</a>'
+        + (d.paperUrl ? ' · <a href="'+escapeHtml(d.paperUrl)+'" target="_blank" rel="noopener">Paper page on Hugging Face ↗</a>' : '')
+        + ' · <a href="'+escapeHtml(d.searchUrl)+'" target="_blank" rel="noopener">All models ↗</a></p>';
+      block.hidden = false;
+    } catch(_) {}
+  }
+
+  // Software Heritage archive status + "Run in Binder" on linked GitHub repos
+  async function enhanceCodeLinks(){
+    var items = Array.prototype.slice.call(document.querySelectorAll("#objectsBlock li[data-gh-repo]")).slice(0, 4);
+    items.forEach(async function(li){
+      var repo = li.getAttribute("data-gh-repo");
+      try {
+        var r = await fetch("/api/integrations/code?repo=" + encodeURIComponent(repo));
+        if (!r.ok) return;
+        var d = await r.json();
+        var bits = [];
+        if (d.swh && d.swh.archived === true) {
+          var when = d.swh.lastVisit ? String(d.swh.lastVisit).slice(0,10) : "";
+          bits.push('<a class="badge badge-oa code-chip" href="'+escapeHtml(d.swh.browseUrl)+'" target="_blank" rel="noopener" title="Preserved by Software Heritage — permanent ID '+escapeHtml(d.swh.swhid)+(when ? ', last archived '+when : '')+'">✓ Archived</a>');
+        } else if (d.swh && d.swh.archived === false) {
+          bits.push('<a class="badge badge-neutral code-chip" href="'+escapeHtml(d.swh.saveUrl)+'" target="_blank" rel="noopener" title="Not yet preserved by Software Heritage — anyone can request an archive copy, free">Not archived · save it ↗</a>');
+        }
+        if (d.binder) {
+          bits.push('<a class="badge code-chip code-binder" href="'+escapeHtml(d.binder.url)+'" target="_blank" rel="noopener" title="'
+            + (d.binder.ready ? 'Opens this code in a free online environment (mybinder.org), built from '+escapeHtml(d.binder.config.join(", ")) : 'Opens in a free online environment (mybinder.org). The repo has no environment file, so its packages may be missing')
+            + '. The first start can take a few minutes.">▶ Run in Binder</a>');
+        }
+        if (bits.length) li.insertAdjacentHTML("beforeend", ' <span class="code-extras">'+bits.join(" ")+'</span>');
+      } catch(_) {}
+    });
   }
 
   // ---------- Render pipeline ----------
@@ -2183,6 +2323,8 @@
       $("abstractBlock").innerHTML = '<h2>Abstract</h2><p class="muted">Looking for an abstract…</p>';
     }
 
+    checkVersionChip(p);
+    loadHuggingFace(p);
     $("objectsBlock").innerHTML = '<h2>Research Objects</h2><p class="muted">Looking for code & data…</p>';
     var ros = [];
     try{
@@ -2192,6 +2334,7 @@
       $("objectsBlock").innerHTML = '<h2>Research Objects</h2><p class="muted">Could not retrieve links.</p>';
     }
 
+    enhanceCodeLinks();
     renderJournalBlockSimple(p, source);
     renderReproducibilityScore(p, ros);
     checkLivingPaperChip(ros, normalizeDOI(doiFromWork(p)));

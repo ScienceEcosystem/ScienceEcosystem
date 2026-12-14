@@ -2155,6 +2155,22 @@
     };
   }
 
+  // Read-only view for scripts/screening.js: the items shown now (collection +
+  // filters) and a stable scope key for saving decisions.
+  globalThis.SE_libraryView = function(){
+    if(currentCollectionId==="__duplicates__" || currentCollectionId==="__trash__") return null;
+    const col = (typeof currentCollectionId==="number") ? collections.find(c=>c.id===currentCollectionId) : null;
+    return {
+      scope: col ? ("c:"+col.id) : "all",
+      label: col ? col.name : "All items",
+      filtered: !!(($("#libFilter")?.value||"").trim() || tagFilterTerms.length),
+      items: applyFilters(currentViewItems()).map(it=>({
+        id:String(it.id), title:it.title||"", authors:it.authors||"", year:it.year||"", venue:it.venue||"",
+        doi:it.doi||"", abstract:it.abstract||"", tags:Array.isArray(it.tags)?it.tags:[], openalex_id:it.openalex_id||"",
+      })),
+    };
+  };
+
   // ---- PDF import (front-end hook; requires /api/library/import-pdf on server) ----
   function activeRealCollectionId(){
     return (typeof currentCollectionId==="number") ? currentCollectionId : null;

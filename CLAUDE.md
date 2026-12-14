@@ -12,6 +12,88 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Integrations round 1: 8 top picks from the tool finder + tool
+      finder split (2026-12-14) — user: build the top picks from the
+      integrations list, keep the rest as a backlog in this log (see
+      INTEGRATIONS BACKLOG below), and separate our own tools from the
+      ones we point to without making it messy.
+      NEW server/integrations.js (mounted in server/index.js, own limiter
+      /api/integrations/ 120/min; in-memory TTL cache max 5000, failures
+      cached 10 min): huggingface, preprint, code, alphafold (+ /model PDB
+      proxy), string (+ /image PNG proxy — STRING's image URL 503s when a
+      browser loads it directly), phylopic, opentree, who.
+      PAPER PAGES (scripts/paper.js v7.5): - Hugging Face block (#hfBlock): models/datasets/Spaces that cite
+      the paper, by arXiv id; title fallback only for CS/math/engineering
+      papers, exact normalized-title match. BERT → 6 of 100+ models. - Version chip in the header: preprint → "Published version: <journal>
+      <year> →" (internal link); published → "Preprint (bioRxiv, 2020) ↗"
+      (external doi.org link — OpenAlex merges preprint + published into
+      one work, so an internal link went in a circle). bioRxiv/medRxiv
+      /pubs API, then Crossref has-preprint/is-preprint-of. - Code chips on Research Objects GitHub links (max 4): Software
+      Heritage "✓ Archived" (with SWHID) or "Not archived · save it ↗";
+      "▶ Run in Binder" when the repo has an environment file
+      (requirements.txt, environment.yml, install.R, …; R-only repos open
+      RStudio).
+      TOPIC PAGES (scripts/topic.js v6.8): - Protein topics: AlphaFold mean pLDDT + confidence bar, "Show 3D
+      model" loads 3Dmol.js (jsdelivr, already in CSP) coloured by pLDDT;
+      STRING top-10 partners + network image. UniProt payload now
+      includes taxon_id. - Species (binomial) topics: PhyloPic silhouette (only if the
+      depicted genus = the species' genus — Tūī got another bird's
+      silhouette before) + licence/credit; Open Tree cladogram (SVG, nearest
+      clade with ≤40 tips, tips link to their topic pages). - WHO GHO on disease topics (curated list of ~25 diseases/indicators
+      with a global series; cholera dropped — WHO data ends 2016; series
+      older than 6 years dropped) and on country topics (HALE, under-5
+      and maternal mortality, doctors per 10k, UHC index; country names
+      via WHO's own list + aliases, e.g. "Netherlands (Kingdom of the)").
+      OUR OWN TOOLS: - sample-size.html + scripts/stats-lib.js (exact pt/pf/pchisq,
+      noncentral t via AS 243, noncentral F/χ² via Poisson mixtures —
+      match R to 7+ digits) + scripts/power-calc.js + sample-size.js:
+      two-sample/paired t, one-way ANOVA, correlation, two proportions,
+      chi-square; n needed or power for n; dropout; effect-size helpers;
+      power curve; methods sentence. Checked against R pwr / G*Power:
+      d=.5 → 64/group, f=.25 k=3 → 53/group, r=.3 → 85, h → 170/group. - randomizer.html + scripts/randomizer.js: permuted blocks (block
+      sizes multiples of k, random sizes), balanced, simple; labels;
+      seeded PRNG (cyrb128 + sfc32) so a seed reproduces the list; random
+      number sets; CSV + methods sentence. - Library screening (scripts/screening.js, "Screen" button in the
+      library toolbar): works on the current view (collection or All
+      items, filters applied). Stage 1 title & abstract, stage 2 full text
+      (only stage-1 includes); I/M/E/U keys, ←/→; exclusion reasons
+      (editable list; required at full text); notes; green/red keyword
+      highlighting with * wildcards; missing abstracts fetched from
+      OpenAlex; CSV of all decisions. PRISMA 2020 tab: user enters records
+      per database/registers/duplicates/automation/other, the rest comes
+      from the decisions (reason "Full text not available" = not
+      retrieved); warns while provisional or when identified − removed ≠
+      screened; SVG/PNG download. New tables screening_decisions +
+      screening_settings (cascade with users); GET /api/screening,
+      PUT /api/screening/decision and /settings (auth, 300/min). Keys are
+      captured while the overlay is open — the library's own Delete →
+      trash / arrow shortcuts must not act on the table behind it.
+      TOOL FINDER SPLIT (scripts/build-research-tools.js): pinned "Built
+      into ScienceEcosystem" group first (11 tools: screening, sample size,
+      randomizer, reference checker, journal finder, library, Cite panel,
+      Similar Papers Map, search, topic pages, extension) with our logo
+      and a "Built in · Free" badge. Each lists `alsoIn` catalog
+      categories: choosing e.g. Statistics or Systematic reviews (or their
+      field) shows our tool next to G*Power / Covidence / Rayyan — findable
+      without duplicate cards. 36 external cards whose data we show get a
+      green "On ScienceEcosystem: …" line (ON_SITE map, keyed by exact
+      catalog name; the build warns if a name stops matching); searching
+      "scienceecosystem" lists them all. Field counts exclude our tools.
+      Tools menu: + "Sample size & power", "Randomizer" on all 28 pages;
+      homepage chips; sitemap +2 (in place, 536 URLs); service worker
+      → se-v22.
+      Verified in Chrome (desktop + 390px phone, no overflow, no errors):
+      BERT HF block + arXiv chip; Nature SARS-CoV-2 bioRxiv chip; code
+      chips; Insulin AlphaFold 3D + STRING; Lion/Tūī tree + silhouette;
+      Malaria/Tuberculosis/Obesity/Leprosy + Netherlands/Turkey WHO;
+      calculator/randomizer numbers above; screening end-to-end with a
+      disposable dev-branch user (8 items → 4 in/4 out, full text 2 in,
+      1 not retrieved, 1 wrong design; PRISMA 10 − 2 = 8 screened; saved
+      across reload; Delete key didn't touch the library; torn down,
+      screening rows cascaded); tool finder filters/search/notes.
+      Noticed, not changed: Malaria topic matches "Materials Project · Ac"
+      and a UniProt "EXP-1" protein (loose topic→database matching).
+
 - [x] Tools menu missing "Reference checker" / missing entirely
       (2026-12-14) — user: not in the Tools dropdown on the tool finder,
       and no Tools menu at all on their profile (dashboard). The earlier
@@ -678,6 +760,73 @@ BUGS / QUICK FIXES
       it already did. Verified: all 3 files pass syntax checks; can't
       simulate the actual cross-context messaging/CORS behavior without a
       real Chrome reload-and-test.
+
+=======================================================
+INTEGRATIONS BACKLOG — tools from the tool finder to build in
+(2026-12-14) Candidates from the 395-tool catalog with an open API, or
+that we can build ourselves. APIs probed 2026-12-14:
+✅ open, no key · 🔑 free key/token · 🛠 build ourselves · ⚠ recheck
+Already integrated (not listed): GBIF, iNaturalist, IUCN, OBIS, WoRMS,
+eBird, xeno-canto, Catalogue of Life, PDB, UniProt, ChEMBL, NASA
+Exoplanets, USGS quakes, World Bank, PANGAEA, ClinicalTrials, Europe
+PMC figures, Altmetric, Unpaywall, Crossref, DataCite, Zenodo, OSF,
+GitHub, Retraction Watch, Semantic Scholar, OpenCitations, CORE,
+Wikidata, GeoNames. (Connected Papers: no API — our Similar Papers Map.)
+=======================================================
+
+TOP PICKS (round 1) — all done 2026-12-14, see the log entry at the top
+- [x] Hugging Face models & datasets on ML paper pages (arXiv id) ✅
+- [x] bioRxiv/medRxiv preprint ↔ published version link ✅
+- [x] Software Heritage "code archived" + Binder "run this code" on
+      linked GitHub repos ✅/🛠
+- [x] AlphaFold structure + STRING interaction network on protein topics ✅
+- [x] PhyloPic silhouette + Open Tree of Life lineage on species topics ✅
+- [x] WHO Global Health Observatory on disease/country topics ✅
+- [x] Power / sample-size calculator + random assignment generator 🛠
+- [x] Library screening (include/exclude) + PRISMA flow diagram 🛠
+- [x] Tool finder: "Built into ScienceEcosystem" row + "On
+      ScienceEcosystem" note on external tools whose data we show
+
+PAPER PAGES (later)
+- [ ] Dimensions Field/Relative Citation Ratio ✅ (free, non-commercial)
+- [ ] Hypothesis public annotations on this paper ✅
+- [ ] GitLab repo info like GitHub ✅
+- [ ] OpenAIRE Graph paper↔dataset↔software↔project links ✅ (Phase 2)
+- [ ] Internet Archive Scholar / Wayback copy when no OA PDF ✅
+- [ ] zbMATH Open review + MSC for math papers ✅
+- [ ] INSPIRE-HEP for physics papers ✅
+- [ ] dblp venue info for CS papers ✅
+- [ ] NASA ADS for astronomy papers 🔑
+- [ ] EQUATOR reporting checklist by study type 🛠
+- [ ] protocols.io protocols used 🔑
+- [ ] PubPeer comment count 🔑 (partner key)
+- [x] OpenReview reviews — ❌ API now has a bot challenge for servers
+
+TOPIC PAGES (later)
+- [ ] Neotoma fossil/pollen records ✅ · NatureServe status ✅ (POST)
+- [ ] AmphibiaWeb accounts ✅ · TROPICOS 🔑 · invasive status via GBIF
+      GRIIS checklists 🛠
+- [ ] Reactome / KEGG pathways ✅ · Ensembl gene info ✅
+- [ ] PubChem compound panel (+ MolView) ✅
+- [ ] NASA GIBS satellite layers ✅ · Global Forest Watch ✅/🔑 · Global
+      Fishing Watch 🔑 · NASA FIRMS fires 🔑 · NOAA climate 🔑 ·
+      SoilGrids ⚠ (no response 2026-12-14)
+- [ ] Our World in Data charts ✅ · OECD statistics ✅
+- [ ] Aladin Lite sky view + SIMBAD ⚠ (SIMBAD URL 404'd — find current)
+- [ ] OEIS sequences ✅ · zbMATH per subject ✅
+- [ ] Glottolog language family/map/endangerment ✅ · HathiTrust ✅ ·
+      Europeana 🔑 · Library of Congress ⚠ (bot wall)
+
+JOURNAL / DATA PAGES (later)
+- [ ] DOAJ seal, licence, APC on journal pages ✅
+- [ ] re3data recommended repositories on data & code page ✅
+
+TOOLS WE BUILD (later)
+- [ ] Plot digitizer in the PDF reader (WebPlotDigitizer-style)
+- [ ] Table extraction from PDFs (Tabula-style, pdf.js positions)
+- [ ] Reference checker: PDF upload via GROBID (needs own server)
+- [ ] "Open in Overleaf" for library/collection exports
+- [ ] "How to cite this software" via CiteAs ✅ (flaky)
 
 =======================================================
 NEAR-TERM FEATURES (next 1–3 months)

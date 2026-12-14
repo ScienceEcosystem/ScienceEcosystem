@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Randomizer — random group assignment &amp; random numbers | ScienceEcosystem</title>
+  <meta name="description" content="Free research randomizer: assign participants or plots to groups with permuted blocks, equal sizes or simple randomization, or draw random number sets. Seeded and reproducible, CSV download." />
+  <link rel="stylesheet" href="assets/fonts/fonts.css" />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="manifest" href="/manifest.json"/>
+  <meta name="theme-color" content="#0f172a"/>
+  <link rel="canonical" href="https://scienceecosystem.org/randomizer.html" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <nav class="app-nav" role="navigation" aria-label="Primary">
+  <div class="nav-inner container">
+    <div class="logo">
+      <a href="index.html" aria-label="ScienceEcosystem Home">
+        <img src="assets/logos_se/logo_name.png" alt="ScienceEcosystem" />
+      </a>
+    </div>
+    <div class="nav-center">
+      <form class="nav-search" role="search" aria-label="Site search" onsubmit="handleSearch('searchInput'); return false;">
+        <label class="visually-hidden" for="searchInput">Search</label>
+        <input id="searchInput" class="input input-pill" type="text" placeholder="Search..." onkeydown="if(event.key==='Enter') handleSearch('searchInput')"/>
+      </form>
+    </div>
+    <div class="nav-right">
+      <a class="nav-link" href="about.html">About</a>
+      <div class="nav-dropdown">
+        <button class="nav-link nav-dropdown-toggle" type="button" aria-haspopup="true" aria-expanded="false">Tools<span class="nav-chevron">▾</span></button>
+        <div class="nav-dropdown-menu">
+          <a class="nav-dropdown-item" href="journal-finder.html">Journal finder</a>
+          <a class="nav-dropdown-item" href="research-tools.html">Tools finder</a>
+          <a class="nav-dropdown-item" href="reference-checker.html">Reference checker</a>
+          <a class="nav-dropdown-item" href="sample-size.html">Sample size &amp; power</a>
+          <a class="nav-dropdown-item" href="randomizer.html">Randomizer</a>
+        </div>
+      </div>
+      <a id="profileLink" class="nav-link" href="user-profile.html" style="display:none;"></a>
+      <a id="orcidLoginBtn" class="btn btn-orcid" href="/auth/orcid/login" aria-label="Login with ORCID" style="display:inline-flex;">
+        <span>Login with</span>
+        <img class="orcid-icon" src="assets/logos/orcid.png" alt="ORCID" />
+      </a>
+      <button id="logoutBtn" class="btn" style="display:none;">Logout</button>
+    </div>
+  </div>
+  </nav>
+
+  <main id="main" class="container">
+    <header class="page-header hero">
+      <h1>Randomizer</h1>
+      <p class="lead">Randomly assign participants, plots or samples to groups, or draw random numbers. Every result has a seed, so you (or a reviewer) can reproduce it exactly.</p>
+    </header>
+
+    <div class="rz-tabs" role="tablist" aria-label="Randomizer type">
+      <button type="button" role="tab" class="tab-btn active" id="rzTabAssign" aria-selected="true" aria-controls="rzAssign">Assign to groups</button>
+      <button type="button" role="tab" class="tab-btn" id="rzTabNumbers" aria-selected="false" aria-controls="rzNumbers">Random numbers</button>
+    </div>
+
+    <section class="panel" id="rzAssign" role="tabpanel" aria-labelledby="rzTabAssign">
+      <div class="ss-grid4">
+        <label class="ss-row"><span class="ss-label">Number of participants / units</span><input id="rzN" class="input" type="number" min="2" max="100000" value="40"></label>
+        <label class="ss-row"><span class="ss-label">Groups (comma-separated)</span><input id="rzGroups" class="input" type="text" value="Control, Treatment"></label>
+        <label class="ss-row"><span class="ss-label">Method</span>
+          <select id="rzMethod" class="input">
+            <option value="blocks">Permuted blocks (balanced as you go)</option>
+            <option value="balanced">Equal group sizes, shuffled</option>
+            <option value="simple">Simple (coin flip for each)</option>
+          </select></label>
+        <label class="ss-row" id="rzBlockRow"><span class="ss-label">Block sizes</span><input id="rzBlocks" class="input" type="text" value="4, 6" title="Multiples of the number of groups. Several sizes are picked at random, so the next assignment can't be guessed."></label>
+        <label class="ss-row"><span class="ss-label">Labels <span class="muted">(optional, one per line or comma)</span></span><textarea id="rzLabels" class="input" rows="2" placeholder="e.g. participant IDs or plot names"></textarea></label>
+        <label class="ss-row"><span class="ss-label">Seed</span><span class="rz-seed"><input id="rzSeed" class="input" type="text" spellcheck="false"><button type="button" class="btn btn-secondary" id="rzNewSeed" title="New random seed">↻</button></span></label>
+      </div>
+      <p class="muted ss-hint" id="rzMethodHint"></p>
+      <button type="button" class="btn btn-primary" id="rzRun">Randomize</button>
+      <div id="rzAssignOut" class="rz-out"></div>
+    </section>
+
+    <section class="panel" id="rzNumbers" role="tabpanel" aria-labelledby="rzTabNumbers" hidden>
+      <div class="ss-grid4">
+        <label class="ss-row"><span class="ss-label">How many sets</span><input id="rnSets" class="input" type="number" min="1" max="100" value="1"></label>
+        <label class="ss-row"><span class="ss-label">Numbers per set</span><input id="rnCount" class="input" type="number" min="1" max="10000" value="10"></label>
+        <label class="ss-row"><span class="ss-label">From</span><input id="rnFrom" class="input" type="number" value="1"></label>
+        <label class="ss-row"><span class="ss-label">To</span><input id="rnTo" class="input" type="number" value="100"></label>
+        <label class="ss-row rz-check"><input id="rnUnique" type="checkbox" checked> No repeats within a set</label>
+        <label class="ss-row rz-check"><input id="rnSort" type="checkbox"> Sort each set</label>
+        <label class="ss-row"><span class="ss-label">Seed</span><span class="rz-seed"><input id="rnSeed" class="input" type="text" spellcheck="false"><button type="button" class="btn btn-secondary" id="rnNewSeed" title="New random seed">↻</button></span></label>
+      </div>
+      <button type="button" class="btn btn-primary" id="rnRun">Generate</button>
+      <div id="rnOut" class="rz-out"></div>
+    </section>
+
+    <section class="panel ss-notes">
+      <h2>Good to know</h2>
+      <ul>
+        <li><strong>Permuted blocks</strong> keep the groups the same size throughout recruitment (useful if a study stops early). Mixing block sizes stops anyone from guessing the next assignment.</li>
+        <li><strong>Reproducible:</strong> the same seed and settings always give the same result. Report the seed, method and block sizes in your methods or protocol.</li>
+        <li>For clinical trials, allocation is usually concealed and done by someone not involved in recruitment; keep the list private until it's needed.</li>
+        <li>Runs entirely in your browser (seeded generator: sfc32). Nothing is sent to our server.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>&copy; <span class="js-year"></span> ScienceEcosystem. All rights reserved.</p>
+      <p><a class="footer-link" href="mailto:info@scienceecosystem.org">info@scienceecosystem.org</a> &nbsp;·&nbsp; <a class="footer-link" href="privacy.html">Privacy policy</a> &nbsp;·&nbsp; <a class="footer-link" href="terms.html">Terms of service</a></p>
+      <p class="footer-tagline">Open science, reimagined, for researchers, by researchers.</p>
+    </div>
+  </footer>
+
+  <script src="scripts/search.js" defer></script>
+  <script src="scripts/components.js" defer></script>
+  <script src="scripts/session.js" defer></script>
+  <script src="scripts/randomizer.js" defer></script>
+  <script src="scripts/year.js" defer></script>
+</body>
+</html>

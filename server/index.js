@@ -26,6 +26,7 @@ const fsp = fs.promises;
 import paperRoutes from "../routes/paper.js";
 import citeRoutes, { citeDoi, CiteError } from "./cite.js";
 import refcheckRoutes from "./refcheck.js";
+import integrationRoutes from "./integrations.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -572,6 +573,30 @@ async function pgInit() {
       paper_id TEXT NOT NULL,
       text TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `);
+
+  // Systematic-review screening in the library (scripts/screening.js).
+  // scope = "all" or "c:<collection id>"; stage "ta" = title/abstract,
+  // "ft" = full text. Private to the user (not shared with collection members).
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS screening_decisions (
+      orcid TEXT NOT NULL REFERENCES users(orcid) ON DELETE CASCADE,
+      scope TEXT NOT NULL,
+      item_id TEXT NOT NULL,
+      stage TEXT NOT NULL,
+      decision TEXT NOT NULL,
+      reason TEXT,
+      note TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (orcid, scope, item_id, stage)
+    );
+    CREATE TABLE IF NOT EXISTS screening_settings (
+      orcid TEXT NOT NULL REFERENCES users(orcid) ON DELETE CASCADE,
+      scope TEXT NOT NULL,
+      data JSONB NOT NULL DEFAULT '{}'::jsonb,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (orcid, scope)
     );
   `);
 
@@ -1833,6 +1858,9 @@ app.use("/api/journal/",    rateLimiter(60_000, 120));
 // normal user could trip our OWN rate limit just by loading one page twice
 // (live-tested: reported live as spurious 429s on a real page load).
 app.use("/api/field-data/", rateLimiter(60_000, 120));
+// Outside-tool data on paper/topic pages (server/integrations.js) — a page
+// fires 2-5 of these; each answer is cached server-side.
+app.use("/api/integrations/", rateLimiter(60_000, 120));
 
 // search.js/paper.js/topic.js now call OpenAlex through our own /api/openalex
 // proxy (added so the OPENALEX_API_KEY can be attached server-side instead of
@@ -1849,6 +1877,7 @@ app.use("/api/openalex/",   rateLimiter(60_000, 240));
 // use (importing/syncing many papers) while still capping runaway abuse.
 app.use("/api/library",     rateLimiter(60_000, 120));
 app.use("/api/collections", rateLimiter(60_000, 120));
+app.use("/api/screening",   rateLimiter(60_000, 300)); // one request per keyboard decision
 app.use("/mcp",             rateLimiter(60_000, 60)); // per-IP; a single agent session making several tool calls per turn is normal
 
 // ── OpenAlex proxy ──────────────────────────────────────────────────────────
@@ -1924,6 +1953,7 @@ setInterval(() => {
 app.use(paperRoutes);
 app.use(citeRoutes);
 app.use(refcheckRoutes);
+app.use(integrationRoutes);
 
 app.get("/api/journal/integrity/clear-cache", (_req, res) => {
   clearJournalIntegrityCache();
@@ -6539,6 +6569,7 @@ app.get("/api/field-data/uniprot", async (req, res) => {
       protein_name:   entry.proteinDescription?.recommendedName?.fullName?.value || name,
       gene_name:      entry.genes?.[0]?.geneName?.value || null,
       organism:       entry.organism?.scientificName || null,
+      taxon_id:       entry.organism?.taxonId || null,
       length_aa:      entry.sequence?.length || null,
       function_text:  functionText ? (functionText.length > 280 ? functionText.slice(0, 277) + "…" : functionText) : null,
       uniprot_url:    `https://www.uniprot.org/uniprotkb/${entry.primaryAccession}/entry`,
@@ -7431,6 +7462,56 @@ app.post("/api/items/:id/refresh", async (req, res) => {
 /* ---------------------------
    NEW: Notes API
 ----------------------------*/
+// ── Screening (systematic reviews) — scripts/screening.js ──
+const SCREEN_SCOPE_RE = /^(all|c:\d{1,12})$/;
+const SCREEN_DECISIONS = new Set(["include", "exclude", "maybe"]);
+app.get("/api/screening", async (req, res) => {
+  const sess = await requireAuth(req, res); if (!sess) return;
+  const scope = String(req.query.scope || "");
+  if (!SCREEN_SCOPE_RE.test(scope)) return res.status(400).json({ error: "bad scope" });
+  const [d, st] = await Promise.all([
+    pool.query(`SELECT item_id, stage, decision, reason, note, updated_at FROM screening_decisions WHERE orcid=$1 AND scope=$2`, [sess.orcid, scope]),
+    pool.query(`SELECT data FROM screening_settings WHERE orcid=$1 AND scope=$2`, [sess.orcid, scope]),
+  ]);
+  res.json({ decisions: d.rows, settings: st.rows[0]?.data || {} });
+});
+app.put("/api/screening/decision", async (req, res) => {
+  const sess = await requireAuth(req, res); if (!sess) return;
+  const { scope, item_id, stage, decision } = req.body || {};
+  if (!SCREEN_SCOPE_RE.test(String(scope || ""))) return res.status(400).json({ error: "bad scope" });
+  if (!item_id || String(item_id).length > 300) return res.status(400).json({ error: "item_id required" });
+  if (!["ta", "ft"].includes(stage)) return res.status(400).json({ error: "bad stage" });
+  if (decision == null || decision === "") {
+    await pool.query(`DELETE FROM screening_decisions WHERE orcid=$1 AND scope=$2 AND item_id=$3 AND stage=$4`, [sess.orcid, scope, String(item_id), stage]);
+    return res.json({ ok: true, cleared: true });
+  }
+  if (!SCREEN_DECISIONS.has(decision)) return res.status(400).json({ error: "bad decision" });
+  const reason = req.body.reason ? String(req.body.reason).slice(0, 200) : null;
+  const note = req.body.note ? String(req.body.note).slice(0, 2000) : null;
+  await pool.query(
+    `INSERT INTO screening_decisions (orcid, scope, item_id, stage, decision, reason, note, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7, now())
+     ON CONFLICT (orcid, scope, item_id, stage) DO UPDATE SET decision=EXCLUDED.decision, reason=EXCLUDED.reason, note=EXCLUDED.note, updated_at=now()`,
+    [sess.orcid, scope, String(item_id), stage, decision, reason, note]
+  );
+  res.json({ ok: true });
+});
+app.put("/api/screening/settings", async (req, res) => {
+  const sess = await requireAuth(req, res); if (!sess) return;
+  const scope = String(req.body?.scope || "");
+  if (!SCREEN_SCOPE_RE.test(scope)) return res.status(400).json({ error: "bad scope" });
+  const data = req.body?.data;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return res.status(400).json({ error: "data object required" });
+  const json = JSON.stringify(data);
+  if (json.length > 20000) return res.status(413).json({ error: "settings too large" });
+  await pool.query(
+    `INSERT INTO screening_settings (orcid, scope, data, updated_at) VALUES ($1,$2,$3::jsonb, now())
+     ON CONFLICT (orcid, scope) DO UPDATE SET data=EXCLUDED.data, updated_at=now()`,
+    [sess.orcid, scope, json]
+  );
+  res.json({ ok: true });
+});
+
 app.get("/api/notes", async (req, res) => {
   const sess = await requireAuth(req, res); if (!sess) return;
   const { paper_id } = req.query;
