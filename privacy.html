@@ -43,6 +43,14 @@
       </div>
       <div class="nav-right">
         <a class="nav-link" href="about.html">About</a>
+        <div class="nav-dropdown">
+          <button class="nav-link nav-dropdown-toggle" type="button" aria-haspopup="true" aria-expanded="false">Tools<span class="nav-chevron">&#9662;</span></button>
+          <div class="nav-dropdown-menu">
+            <a class="nav-dropdown-item" href="journal-finder.html">Journal finder</a>
+            <a class="nav-dropdown-item" href="research-tools.html">Tools finder</a>
+            <a class="nav-dropdown-item" href="reference-checker.html">Reference checker</a>
+          </div>
+        </div>
         <a id="profileLink" class="nav-link" href="user-profile.html" style="display:none;"></a>
         <a id="orcidLoginBtn" class="btn btn-orcid" href="/auth/orcid/login" aria-label="Login with ORCID" style="display:inline-flex;">
           <span>Login with</span>
@@ -85,7 +93,7 @@
       <h2 id="cookies">2. Cookies — what we use and why there is no banner</h2>
       <p>We set exactly two cookies. Both are <strong>strictly necessary</strong> to operate the service. Under GDPR Article 5(3) and ePrivacy Directive Recital 25, strictly necessary cookies are exempt from the consent requirement. This is why you do not see a cookie consent popup on ScienceEcosystem — the same reason Wikipedia, your bank, and most government websites do not show one.</p>
 
-      <table class="cookie-table">
+      <div class="table-scroll" style="overflow-x:auto;-webkit-overflow-scrolling:touch;"><table class="cookie-table">
         <thead>
           <tr>
             <th>Name</th>
@@ -108,7 +116,7 @@
             <td><span class="badge-necessary">Strictly necessary</span></td>
           </tr>
         </tbody>
-      </table>
+      </table></div>
 
       <p>We do not use analytics cookies, advertising cookies, or any tracking pixels. We do not use Google Analytics, Facebook Pixel, or any equivalent service.</p>
 

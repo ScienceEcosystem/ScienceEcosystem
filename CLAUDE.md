@@ -12,6 +12,19 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Tools menu missing "Reference checker" / missing entirely
+      (2026-12-14) — user: not in the Tools dropdown on the tool finder,
+      and no Tools menu at all on their profile (dashboard). The earlier
+      Reference Checker nav update matched double-quoted markup;
+      research-tools.html uses single quotes, so it was skipped. Added
+      there, and added the full Tools menu (Journal finder / Tools finder
+      / Reference checker) to user-profile, settings, settings-profile,
+      privacy and terms, which never had it. Those pages without
+      components.js still open it via the CSS :hover/:focus-within rules.
+      Also: privacy.html's cookie table made the page wider than a phone
+      screen (498px at 390) → wrapped in an overflow-x:auto box.
+      Verified in Chrome desktop + phone tap on all 6 pages.
+
 - [x] Tool finder: 145 tools from other disciplines + Field filter
       (2026-12-13) — user: the directory was mostly their own field (250
       tools, heavy on ecology/environment; "Computation & math" held only
