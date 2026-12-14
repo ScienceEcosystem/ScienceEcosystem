@@ -2426,3 +2426,43 @@ body.scr-open { overflow: hidden; }
 .tool-onsite { display: flex; align-items: flex-start; gap: .35rem; font-size: .75rem; color: #166534; background: #f0fdf4; border-radius: 6px; padding: .3rem .45rem; margin: 0; line-height: 1.35; }
 .tool-onsite img { margin-top: 1px; flex-shrink: 0; border-radius: 3px; }
 .tool-onsite a { color: #166534; text-decoration: underline; }
+
+/* ───────── PDF reader: Table → CSV (scripts/pdf-table.js) ───────── */
+.tbl-capture { position: absolute; inset: 0; z-index: 40; cursor: crosshair; touch-action: none; background: rgba(2,132,199,.04); }
+.tbl-rubber { position: absolute; border: 2px dashed #0284c7; background: rgba(2,132,199,.10); pointer-events: none; }
+body.tbl-drawing .pdf-page-wrap { outline: 1px dashed #7dd3fc; }
+.tbl-ov { position: absolute; left: 0; top: 0; z-index: 35; pointer-events: none; overflow: visible; }
+.tbl-ov-box { fill: rgba(2,132,199,.06); stroke: #0284c7; stroke-width: 2; pointer-events: fill; cursor: copy; }
+.tbl-ov-row { stroke: #94a3b8; stroke-width: 1; stroke-dasharray: 3 3; }
+.tbl-ov-col { pointer-events: auto; cursor: ew-resize; }
+.tbl-ov-hit { stroke: transparent; stroke-width: 12; pointer-events: stroke; }
+.tbl-ov-line { stroke: #0369a1; stroke-width: 2; }
+.tbl-ov-col:hover .tbl-ov-line { stroke: #f59e0b; stroke-width: 3; }
+.tbl-hint { position: fixed; left: 50%; top: 96px; max-width: calc(100vw - 24px); text-align: center; transform: translateX(-50%); z-index: 3000; background: #0f172a; color: #fff; padding: .45rem .9rem; border-radius: 8px; font-size: .88rem; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+.tbl-hint[hidden] { display: none; }
+.tbl-panel { position: fixed; right: 16px; bottom: 16px; z-index: 2500; width: min(760px, calc(100vw - 32px)); max-height: 58vh; display: flex; flex-direction: column; background: #fff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,.22); padding: .7rem .9rem; gap: .45rem; }
+.tbl-panel[hidden] { display: none; }
+.tbl-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: .3rem; font-size: .92rem; padding-right: 3.2rem; position: relative; }
+.tbl-head .muted { font-size: .82rem; }
+.tbl-x { position: absolute; right: -.3rem; top: -.2rem; border: 0; background: none; font-size: 1.1rem; cursor: pointer; color: #334155; }
+.tbl-opts { display: flex; flex-wrap: wrap; gap: .4rem .9rem; align-items: center; font-size: .84rem; }
+.tbl-opts label { display: inline-flex; align-items: center; gap: .3rem; }
+.tbl-tip { margin: 0; font-size: .78rem; color: #475569; }
+.tbl-msg { margin: .3rem 0; font-size: .88rem; }
+.tbl-scroll { overflow: auto; flex: 1; min-height: 80px; border: 1px solid #e5e7eb; border-radius: 6px; }
+.tbl-grid { border-collapse: collapse; font-size: .8rem; }
+.tbl-grid td { border: 1px solid #e5e7eb; padding: .2rem .4rem; white-space: nowrap; min-width: 2.5rem; }
+.tbl-grid td:focus { outline: 2px solid #0284c7; outline-offset: -2px; background: #f0f9ff; }
+.tbl-grid thead th { position: sticky; top: 0; background: #f8fafc; z-index: 1; padding: .1rem; }
+.tbl-grid th.tbl-rowh { background: #f8fafc; white-space: nowrap; padding: 0 .15rem; position: sticky; left: 0; }
+.tbl-mini { border: 0; background: none; cursor: pointer; color: #64748b; font-size: .75rem; padding: .05rem .2rem; border-radius: 3px; }
+.tbl-mini:hover:not(:disabled) { background: #fee2e2; color: #991b1b; }
+.tbl-mini[data-act="joinup"]:hover:not(:disabled) { background: #e0f2fe; color: #075985; }
+.tbl-mini:disabled { opacity: .3; cursor: default; }
+.tbl-actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.tbl-status { font-size: .8rem; }
+.tbl-extract-btn { border: 1px solid #7dd3fc; background: #f0f9ff; color: #075985; border-radius: 999px; font-size: .72rem; padding: .05rem .5rem; cursor: pointer; }
+.tbl-extract-btn:hover { background: #e0f2fe; }
+@media (max-width: 700px) { .tbl-panel { right: 8px; left: 8px; bottom: 8px; width: auto; max-height: 62vh; } }
+.tbl-min { position: absolute; right: 1.3rem; top: -.2rem; border: 0; background: none; font-size: 1rem; cursor: pointer; color: #334155; }
+.tbl-panel.tbl-collapsed .tbl-opts, .tbl-panel.tbl-collapsed .tbl-tip, .tbl-panel.tbl-collapsed .tbl-scroll, .tbl-panel.tbl-collapsed .tbl-msg { display: none; }

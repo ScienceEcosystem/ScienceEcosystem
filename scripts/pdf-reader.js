@@ -2016,7 +2016,7 @@ function extractFiguresTablesFromText() {
       }
 
       // Table caption: "Table 1.", "TABLE S2"
-      const tblM = lineText.match(/^(tables?\.?\s*(\d+[a-z]?))[.\s:–—]/i);
+      const tblM = lineText.match(/^([Tt][Aa][Bb][Ll][Ee][Ss]?\.?\s*(S?\d+[a-z]?))(?:\s*[.:|–—]|\s+(?=[A-Z])|\s*$)/);
       if (tblM) {
         const num = tblM[2];
         const key = `tbl_${num}`;
@@ -2072,7 +2072,7 @@ function renderFiguresAndTables(data) {
           <span class="reference-number">Table ${escapeHtml(String(t.number))}</span>
           <div>
             <strong style="font-size:.82rem;">${escapeHtml(t.caption || 'No caption')}</strong>
-            <p class="muted small">p. ${t.page}</p>
+            <p class="muted small">p. ${t.page} · <button type="button" class="tbl-extract-btn" data-page="${Number(t.page)}" data-num="${escapeHtml(String(t.number))}" title="Get this table as CSV / Excel">Extract → CSV</button></p>
           </div>
         </div>
       `).join('');

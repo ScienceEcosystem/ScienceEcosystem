@@ -12,6 +12,58 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Table → CSV in the PDF reader + Tools menu → one link
+      (2026-12-15) — user: "start with the table extractor" (first of
+      the TOOLS WE BUILD backlog; plot digitizer next).
+      NEW scripts/pdf-table.js (loaded after pdf-reader.js; reads the
+      reader's globals pdfDoc/scale/_scannedPages/pdfjsLib directly — no
+      eval, CSP-safe). Two ways in: toolbar "▦ Table → CSV" (draw a box
+      around the table's text) and "Extract → CSV" next to each table in
+      the sidebar's Tables list (finds the caption, guesses the table's
+      extent, falls back to drawing a box with a hint). Panel (bottom
+      right, full width on phones, ▾ shrinks it): editable cell preview,
+      join-with-row-above / delete per row, delete per column; options
+      "Rows follow ruled lines" (only when the table has rules), "Join
+      wrapped lines", "Clean numbers" (− → -, en dash before a digit,
+      raised decimal point · or an unmapped glyph between digits → .),
+      "Auto columns", "New box". Column lines on the page: drag, double-
+      click in the box to add, double-click a line to remove. "Copy for
+      Excel / Sheets" (TSV + HTML on the clipboard) and "↓ CSV" (UTF-8
+      BOM so Excel reads accents; <title>-table-N-pN.csv). Overlay is
+      redrawn after zoom (MutationObserver). Esc closes.
+      METHOD (Tabula "stream" + "lattice", all from pdf.js, nothing sent
+      anywhere): words from getTextContent positions (runs with 2+ spaces
+      split); rows by vertical overlap; columns from an x-coverage
+      histogram (gap in ≥88% of rows, single-phrase rows ignored).
+      Drawn rules from getOperatorList (constructPath + thin rectangles,
+      transform matrix tracked): with ≥2 vertical rules those ARE the
+      columns; horizontal rules merge wrapped cells only when the bands
+      don't look like one-record-per-line data. Caption guess: strict
+      regex (capital after the number, so "(Table 3)." and "table 3
+      shows" in body text don't count), same page then nearby pages,
+      table below or above, column vs full width scored by lines with
+      gaps minus prose (two-column prose penalised); stops at DOI/URL
+      lines. pdf-reader.js's Tables list uses the same strict caption
+      regex now (in-text mentions were listed as tables). Bullet-only
+      columns fold into the next column; empty columns dropped; unmapped
+      glyphs (U+FFFD, e.g. a superscript note mark) dropped.
+      Verified (Playwright + Chrome) on 6 real PDFs: PLOS 6/6 tables
+      right (one-row-per-trial table cells joined; 49×6 Table 2); BERT
+      Tables 1, 2, 5, 7 exact, 3 and 6 → draw a box; MDPI Table 1 right,
+      Table 3 needs one extra column line (two columns run together),
+      Table 4 garbled (that PDF has two overlapping text layers on the
+      page). Interactive run: draw box → 6×5 grid, add/remove/drag lines,
+      cell edit carried into CSV, BOM, clipboard TSV, overlay = canvas
+      width after zoom, phone panel inside 390px, no page errors.
+      KNOWN LIMITS: scanned pages (no text layer → message says so),
+      PDFs with duplicated text layers, some captions need a manual box.
+      TOOLS MENU → ONE LINK: user — our own tools are all in the tool
+      finder's "Built into ScienceEcosystem" group, so the header
+      dropdown duplicated them. The dropdown is now a plain "Tools" link
+      to research-tools.html on all 28 pages (aria-current on the tool
+      finder itself). components.js's dropdown code already copes with
+      no dropdown. service worker → se-v23.
+
 - [x] Integrations round 1: 8 top picks from the tool finder + tool
       finder split (2026-12-14) — user: build the top picks from the
       integrations list, keep the rest as a backlog in this log (see
@@ -823,7 +875,8 @@ JOURNAL / DATA PAGES (later)
 
 TOOLS WE BUILD (later)
 - [ ] Plot digitizer in the PDF reader (WebPlotDigitizer-style)
-- [ ] Table extraction from PDFs (Tabula-style, pdf.js positions)
+- [x] Table extraction from PDFs (Tabula-style, pdf.js positions) —
+      done 2026-12-15, see log
 - [ ] Reference checker: PDF upload via GROBID (needs own server)
 - [ ] "Open in Overleaf" for library/collection exports
 - [ ] "How to cite this software" via CiteAs ✅ (flaky)
