@@ -12,6 +12,42 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Statistics check, statcheck-style (2026-12-15) — user: "start the
+      stats check". NEW scripts/stats-check.js (window.SEStatCheck, no
+      DOM): finds results written the APA way — t(df), F(df1, df2),
+      r(df), χ²(df[, N = n]), z — with a p-value, allowing one effect
+      size or CI in between ("r(48) = −.12, 95% CI [−.39, .16], p = .41");
+      PDF quirks normalised (¼ for =, \u0003 for <, U+2212, thousands
+      commas, line-end hyphens). Recomputes p with stats-lib.js (t and F
+      via ibeta, χ² via gammp, z via 2·pnorm(−|z|) — exact at tiny p;
+      r via t), two-tailed. Rounding allowed: the statistic's whole
+      rounding interval (2.20 → 2.195–2.205) against the reported p at
+      its own rounding, respecting "<"/">". Result per test: Consistent /
+      Inconsistent / Decision error (crosses α, default .05) / "OK if
+      one-tailed" — only offered when the text mentions one-tailed/one-
+      sided/directional tests, else it's an inconsistency (statcheck's
+      rule). p = .000 gets a "report p < .001" note; a statistic itself
+      given with "<"/">" is skipped. Two ways in: - Reader: "Σ Check statistics" in the Info tab next to Download
+      PDF / Table → CSV / Plot → data (scripts/pdf-stats.js): reads every
+      page, panel with summary, page links (jump + flash), Copy report,
+      ↓ CSV; scanned PDFs → message. Table/plot/stats panels close each
+      other. - Stand-alone stats-check.html (+ scripts/stats-check-page.js):
+      paste text or open a PDF (pdf.js in the browser, nothing uploaded),
+      example, α choice, copy, CSV. Tool finder card "Statistics check"
+      (Statistics, Stats & modeling, Post-publication review, Writing &
+      collaboration), homepage chip, sitemap +1 (in place, 537 URLs).
+      Table → CSV card now says "PDF reader → Info tab". Credits statcheck
+      (Nuijten et al. 2016) on the page and in the panel.
+      Verified: recomputed p vs R (pt/pf/pchisq/pnorm) on 300 cases —
+      relative error ≤ 1.5e-9 (z), ~1e-12 others; test PDF with 12
+      results → 8 consistent, 2 OK-if-one-tailed (paper mentions one-
+      tailed), 2 decision errors (F(2, 57) = 3.12, p < .05 → .052;
+      t(18) = 1.20, p = .02 → .246); stand-alone page desktop + 390px
+      phone, no overflow, no errors, CSV download. KNOWN LIMITS (same as
+      statcheck): results only in tables, or without df, aren't found;
+      Welch-style decimal df work; Bonferroni-adjusted p will show as
+      inconsistent. service worker → se-v27.
+
 - [x] "Remove PDF" never removed anything (2026-12-15) — user: after the
       fix above it said "PDF removed" but the item still offered Remove and
       no Attach. Reproduced locally with a disposable dev-branch user
@@ -1019,6 +1055,8 @@ TOOLS WE BUILD (later)
       done 2026-12-15, see log
 - [x] Table extraction from PDFs (Tabula-style, pdf.js positions) —
       done 2026-12-15, see log
+- [x] Statistics check (statcheck-style p-value recompute) — done
+      2026-12-15, see log
 - [ ] Reference checker: PDF upload via GROBID (needs own server)
 - [ ] "Open in Overleaf" for library/collection exports
 - [ ] "How to cite this software" via CiteAs ✅ (flaky)

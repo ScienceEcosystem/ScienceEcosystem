@@ -931,7 +931,7 @@
     clearOverlay(); setMode(null); P = null;
   }
   function start(number) {
-    window.SE_pdfTable?.close?.();
+    window.SE_pdfTable?.close?.(); window.SE_pdfStats?.close?.();
     $("plotPanel") && ($("plotPanel").hidden = true);
     clearOverlay(); P = null; pendingNumber = number || null;
     setMode("box", number ? `Drag a box around the chart in Figure ${number} (one panel, with its axis numbers). Esc to cancel.` : "Drag a box around one chart, including its axis numbers. Esc to cancel.");

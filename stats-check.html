@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Statistics check — recompute reported p-values (statcheck) | ScienceEcosystem</title>
+  <meta name="description" content="Free statcheck-style check: finds APA-reported t, F, r, χ² and z tests in a paper or manuscript and recomputes each p-value from the statistic and degrees of freedom. Paste text or open a PDF — runs in your browser." />
+  <link rel="stylesheet" href="assets/fonts/fonts.css" />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="manifest" href="/manifest.json"/>
+  <meta name="theme-color" content="#0f172a"/>
+  <link rel="canonical" href="https://scienceecosystem.org/stats-check.html" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <nav class="app-nav" role="navigation" aria-label="Primary">
+  <div class="nav-inner container">
+    <div class="logo">
+      <a href="index.html" aria-label="ScienceEcosystem Home">
+        <img src="assets/logos_se/logo_name.png" alt="ScienceEcosystem" />
+      </a>
+    </div>
+    <div class="nav-center">
+      <form class="nav-search" role="search" aria-label="Site search" onsubmit="handleSearch('searchInput'); return false;">
+        <label class="visually-hidden" for="searchInput">Search</label>
+        <input id="searchInput" class="input input-pill" type="text" placeholder="Search..." onkeydown="if(event.key==='Enter') handleSearch('searchInput')"/>
+      </form>
+    </div>
+    <div class="nav-right">
+      <a class="nav-link" href="about.html">About</a>
+      <a class="nav-link" href="research-tools.html">Tools</a>
+      <a id="profileLink" class="nav-link" href="user-profile.html" style="display:none;"></a>
+      <a id="orcidLoginBtn" class="btn btn-orcid" href="/auth/orcid/login" aria-label="Login with ORCID" style="display:inline-flex;">
+        <span>Login with</span>
+        <img class="orcid-icon" src="assets/logos/orcid.png" alt="ORCID" />
+      </a>
+      <button id="logoutBtn" class="btn" style="display:none;">Logout</button>
+    </div>
+  </div>
+  </nav>
+
+  <main id="main" class="container">
+    <header class="page-header hero">
+      <h1>Statistics check</h1>
+      <p class="lead">Finds reported test results (<em>t</em>, <em>F</em>, <em>r</em>, χ², <em>z</em>) in a paper or your own manuscript and recomputes each p-value from the test statistic and degrees of freedom, so typos and mismatches show up before a reviewer finds them.</p>
+    </header>
+
+    <section class="panel">
+      <label class="ss-label" for="scText">Paste text (results section, whole manuscript…)</label>
+      <textarea id="scText" class="input sc-input" rows="9" placeholder="e.g. Density was higher on rocky shores, t(28) = 2.20, p = .036, and the interaction was significant, F(2, 57) = 3.12, p &lt; .05."></textarea>
+      <div class="sc-controls">
+        <button type="button" id="scRun" class="btn btn-primary">Check statistics</button>
+        <label class="btn btn-secondary sc-file">Open a PDF…<input id="scFile" type="file" accept="application/pdf" hidden></label>
+        <button type="button" id="scExample" class="btn btn-secondary">Try an example</button>
+        <label class="sc-alpha">α <select id="scAlpha" class="input"><option value="0.05" selected>.05</option><option value="0.01">.01</option><option value="0.005">.005</option><option value="0.1">.10</option></select></label>
+        <span id="scProgress" class="muted" role="status" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <section class="panel" id="scOut" hidden>
+      <h2 id="scSummary" style="font-size:1.05rem;margin-top:0;"></h2>
+      <div class="sc-wrap" id="scTable"></div>
+      <div class="sc-controls">
+        <button type="button" id="scCopy" class="btn btn-secondary btn-xs">Copy report</button>
+        <button type="button" id="scCsv" class="btn btn-secondary btn-xs">↓ CSV</button>
+        <span id="scStatus" class="muted" role="status" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <section class="panel ss-notes">
+      <h2>How it works</h2>
+      <ul>
+        <li><strong>What it reads:</strong> results written the APA way, with degrees of freedom and a p-value — <code>t(28) = 2.20, p = .036</code>, <code>F(2, 57) = 3.12, p &lt; .05</code>, <code>r(48) = .30, p = .03</code>, <code>χ2(1, N = 90) = 4.1, p = .04</code>, <code>z = 2.5, p = .012</code>. An effect size or confidence interval between the statistic and p is fine. Results that are only in tables, or written without degrees of freedom, aren't found.</li>
+        <li><strong>Rounding is allowed for:</strong> t = 2.20 could be anything from 2.195 to 2.205, so p is recomputed for that whole range and compared with the reported p at its own rounding.</li>
+        <li><strong>Inconsistent</strong> means the reported p doesn't fit the statistic. A <strong>decision error</strong> is an inconsistency that moves the result across α (significant ↔ not significant).</li>
+        <li><strong>One-tailed tests</strong> are accepted only when the text says one-tailed (one-sided, directional) tests were used, as in statcheck.</li>
+        <li>An inconsistency is usually a typo, a copy-paste slip or a one-tailed test that wasn't mentioned — not proof of misconduct. Always check the paper itself.</li>
+        <li>Method after statcheck (Nuijten, Hartgerink, van Assen, Epskamp &amp; Wicherts, 2016, <em>Behavior Research Methods</em> 48, 1205–1226). p-values computed exactly (checked against R). Runs entirely in your browser: nothing you paste or open is sent anywhere. In the PDF reader the same check is under <strong>Σ Check statistics</strong>.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>&copy; <span class="js-year"></span> ScienceEcosystem. All rights reserved.</p>
+      <p><a class="footer-link" href="mailto:info@scienceecosystem.org">info@scienceecosystem.org</a> &nbsp;·&nbsp; <a class="footer-link" href="privacy.html">Privacy policy</a> &nbsp;·&nbsp; <a class="footer-link" href="terms.html">Terms of service</a></p>
+      <p class="footer-tagline">Open science, reimagined, for researchers, by researchers.</p>
+    </div>
+  </footer>
+
+  <script src="scripts/search.js" defer></script>
+  <script src="scripts/components.js" defer></script>
+  <script src="scripts/session.js" defer></script>
+  <script src="scripts/stats-lib.js" defer></script>
+  <script src="scripts/stats-check.js" defer></script>
+  <script src="scripts/stats-check-page.js" defer></script>
+  <script src="scripts/year.js" defer></script>
+</body>
+</html>

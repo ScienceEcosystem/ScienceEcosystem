@@ -536,6 +536,7 @@
           <!-- data tools: draw a box on the page (scripts/pdf-table.js, pdf-plot.js) -->
           <button id="tblExtractBtn" class="btn btn-secondary btn-xs" title="Draw a box around a table on the page to get it as CSV / Excel">▦ Table → CSV</button>
           <button id="plotExtractBtn" class="btn btn-secondary btn-xs" title="Draw a box around a chart on the page to get its data points as CSV / Excel">📈 Plot → data</button>
+          <button id="statsCheckBtn" class="btn btn-secondary btn-xs" title="Recompute every reported p-value (t, F, r, χ², z) from its test statistic and degrees of freedom">Σ Check statistics</button>
         </div>
         <h3 style="margin:1.5rem 0 .5rem;font-size:1rem;">Research Objects</h3>
         <div id="pdfResearchObjects"><div class="loading-spinner">Loading...</div></div>
@@ -607,6 +608,9 @@
   <script src="scripts/pdf-reader.js" defer></script>
   <script src="scripts/pdf-table.js" defer></script>
 <script src="scripts/pdf-plot.js" defer></script>
+<script src="scripts/stats-lib.js" defer></script>
+<script src="scripts/stats-check.js" defer></script>
+<script src="scripts/pdf-stats.js" defer></script>
   <script src="scripts/session.js" defer></script>
 </body>
 </html>

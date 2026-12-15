@@ -798,12 +798,12 @@
 
   function init() {
     const btn = $("tblExtractBtn");
-    btn?.addEventListener("click", () => { if (mode) setMode(false); else { window.SE_pdfPlot?.close?.(); $("tblPanel") && ($("tblPanel").hidden = true); clearOverlay(); T = null; setMode(true); } });
+    btn?.addEventListener("click", () => { if (mode) setMode(false); else { window.SE_pdfPlot?.close?.(); window.SE_pdfStats?.close?.(); $("tblPanel") && ($("tblPanel").hidden = true); clearOverlay(); T = null; setMode(true); } });
     document.addEventListener("click", (e) => {
       const b = e.target.closest(".tbl-extract-btn");
       if (!b) return;
       e.preventDefault(); e.stopPropagation();
-      window.SE_pdfPlot?.close?.();
+      window.SE_pdfPlot?.close?.(); window.SE_pdfStats?.close?.();
       fromCaption(Number(b.dataset.page), b.dataset.num);
     }, true);
     document.addEventListener("keydown", (e) => {
