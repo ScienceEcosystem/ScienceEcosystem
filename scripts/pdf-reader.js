@@ -2056,7 +2056,7 @@ function renderFiguresAndTables(data) {
           <span class="reference-number">Fig ${escapeHtml(String(f.number))}</span>
           <div>
             <strong style="font-size:.82rem;">${escapeHtml(f.caption || 'No caption')}</strong>
-            <p class="muted small">p. ${f.page}</p>
+            <p class="muted small">p. ${f.page} · <button type="button" class="plot-extract-btn" data-page="${Number(f.page)}" data-num="${escapeHtml(String(f.number))}" title="Get the numbers behind this chart">Get data</button></p>
           </div>
         </div>
       `).join('');

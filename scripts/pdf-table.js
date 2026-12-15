@@ -268,17 +268,17 @@
       grid = merged;
     }
     if (T.opts.clean) {
-      // − → -, a dash before a number → -, and a raised decimal point (·, or a glyph
+      // − → -, a dash before a number → -, and a raised decimal point (\u00b7, or a glyph
       // the PDF's font never mapped to Unicode, which pdf.js gives as U+FFFD) → .
       grid = grid.map((r) => r.map((x) => x.replace(/−/g, "-").replace(/(^|[\s(\[])[–‒](?=\d)/g, "$1-")
-        .replace(/(\d)\s?[·∙�]\s?(?=\d)/g, "$1.").replace(/\s+/g, " ").trim()));
+        .replace(/(\d)\s?[\u00b7\u2219\ufffd]\s?(?=\d)/g, "$1.").replace(/\s+/g, " ").trim()));
     }
     // any other unmapped glyph (often a superscript note mark) is unreadable: drop it
-    grid = grid.map((r) => r.map((x) => x.replace(/�/g, "").replace(/\s{2,}/g, " ").trim()));
+    grid = grid.map((r) => r.map((x) => x.replace(/\ufffd/g, "").replace(/\s{2,}/g, " ").trim()));
     // a column of nothing but bullet marks belongs to the text next to it
     for (let k = nc - 2; k >= 0; k--) {
       const vals = grid.map((r) => (r[k] || "").trim()).filter(Boolean);
-      if (vals.length && vals.every((x) => /^([•·▪◦‣●○■□–-]\s*)+$/.test(x))) grid.forEach((r) => { if ((r[k] || "").trim()) { r[k + 1] = r[k].trim() + " " + (r[k + 1] || ""); r[k] = ""; } });
+      if (vals.length && vals.every((x) => /^([•\u00b7▪◦‣●○■□–-]\s*)+$/.test(x))) grid.forEach((r) => { if ((r[k] || "").trim()) { r[k + 1] = r[k].trim() + " " + (r[k + 1] || ""); r[k] = ""; } });
     }
     // drop empty columns
     const keep = Array.from({ length: nc }, (_, k) => grid.some((r) => (r[k] || "").trim()));
@@ -564,7 +564,7 @@
     const collapsed = p.classList.contains("tbl-collapsed");
     const title = T.caption ? T.caption.slice(0, 90) + (T.caption.length > 90 ? "…" : "") : "Table";
     if (T.empty) {
-      p.innerHTML = `<header class="tbl-head"><strong>${esc(title)}</strong><span class="muted"> · page ${T.page}</span><button type="button" class="tbl-x" data-act="close" aria-label="Close">✕</button></header>
+      p.innerHTML = `<header class="tbl-head"><strong>${esc(title)}</strong><span class="muted"> \u00b7 page ${T.page}</span><button type="button" class="tbl-x" data-act="close" aria-label="Close">✕</button></header>
         <p class="tbl-msg">${esc(T.message)}</p>
         <div class="tbl-actions"><button type="button" class="btn btn-secondary btn-xs" data-act="redraw">Draw a box</button></div>`;
       return;
@@ -573,7 +573,7 @@
     const head = `<tr><th></th>${Array.from({ length: nc }, (_, c) => `<th><button type="button" class="tbl-mini" data-act="delcol" data-c="${c}" title="Delete column ${c + 1}">✕</button></th>`).join("")}</tr>`;
     const body = T.grid.map((r, i) => `<tr><th class="tbl-rowh"><button type="button" class="tbl-mini" data-act="joinup" data-r="${i}" title="Join with the row above"${i ? "" : " disabled"}>⤒</button><button type="button" class="tbl-mini" data-act="delrow" data-r="${i}" title="Delete row">✕</button></th>${Array.from({ length: nc }, (_, c) => `<td contenteditable="true" data-r="${i}" data-c="${c}">${esc(r[c] || "")}</td>`).join("")}</tr>`).join("");
     p.innerHTML = `
-      <header class="tbl-head"><strong>${esc(title)}</strong><span class="muted"> · page ${T.page} · ${nr} rows × ${nc} columns${T.ruled ? " · rows from ruled lines" : T.rules?.v.length ? " · columns from ruled lines" : ""}</span><button type="button" class="tbl-min" data-act="min" aria-label="Shrink panel" title="Shrink / expand">${collapsed ? "▴" : "▾"}</button><button type="button" class="tbl-x" data-act="close" aria-label="Close">✕</button></header>
+      <header class="tbl-head"><strong>${esc(title)}</strong><span class="muted"> \u00b7 page ${T.page} \u00b7 ${nr} rows × ${nc} columns${T.ruled ? " \u00b7 rows from ruled lines" : T.rules?.v.length ? " \u00b7 columns from ruled lines" : ""}</span><button type="button" class="tbl-min" data-act="min" aria-label="Shrink panel" title="Shrink / expand">${collapsed ? "▴" : "▾"}</button><button type="button" class="tbl-x" data-act="close" aria-label="Close">✕</button></header>
       <div class="tbl-opts">
         ${T.canRule ? `<label title="Each band between the table's printed horizontal lines becomes one row"><input type="checkbox" id="tblRuled"${T.ruled ? " checked" : ""}> Rows follow ruled lines</label>` : ""}
         <label title="Rows with text in less than half the columns are joined to the row above"><input type="checkbox" id="tblJoin"${T.opts.join ? " checked" : ""}> Join wrapped lines</label>
@@ -618,7 +618,7 @@
     return T.grid.map((r) => Array.from({ length: nc }, (_, c) => cell(r[c])).join(",")).join("\r\n");
   }
   function fileBase() {
-    const t = (document.title || "paper").replace(/\s*[|·–-]\s*ScienceEcosystem.*$/i, "").replace(/[^\w]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "paper";
+    const t = (document.title || "paper").replace(/\s*[|\u00b7–-]\s*ScienceEcosystem.*$/i, "").replace(/[^\w]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "paper";
     return `${t}-${T.number ? "table-" + T.number : "table"}-p${T.page}`;
   }
   function downloadCsv() {
@@ -662,11 +662,12 @@
 
   function init() {
     const btn = $("tblExtractBtn");
-    btn?.addEventListener("click", () => { if (mode) setMode(false); else { $("tblPanel") && ($("tblPanel").hidden = true); clearOverlay(); T = null; setMode(true); } });
+    btn?.addEventListener("click", () => { if (mode) setMode(false); else { window.SE_pdfPlot?.close?.(); $("tblPanel") && ($("tblPanel").hidden = true); clearOverlay(); T = null; setMode(true); } });
     document.addEventListener("click", (e) => {
       const b = e.target.closest(".tbl-extract-btn");
       if (!b) return;
       e.preventDefault(); e.stopPropagation();
+      window.SE_pdfPlot?.close?.();
       fromCaption(Number(b.dataset.page), b.dataset.num);
     }, true);
     document.addEventListener("keydown", (e) => {
@@ -686,5 +687,5 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 
-  window.SE_pdfTable = { start: () => setMode(true), fromCaption, extract, get state() { return T; }, csv: () => (T ? csvText() : "") };
+  window.SE_pdfTable = { start: () => setMode(true), close: () => { if (T || mode) close(); }, fromCaption, extract, get state() { return T; }, csv: () => (T ? csvText() : "") };
 })();

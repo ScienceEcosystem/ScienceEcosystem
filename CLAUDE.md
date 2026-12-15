@@ -12,6 +12,68 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Plot → data: chart digitizer in the PDF reader (2026-12-15) — user:
+      "start the plot digitizer" (TOOLS WE BUILD, after Table → CSV).
+      NEW scripts/pdf-plot.js (after pdf-table.js). Toolbar "📈 Plot →
+      data" (draw a box around one chart) and "Get data" next to each
+      figure in the sidebar's Figures list (jumps there, box mode).
+      VECTOR CHARTS (R, Python, Excel, Prism… — most charts in born-
+      digital PDFs): read from pdf.js getOperatorList, not traced.
+      shapesFrom() follows save/restore/transform/form XObjects, colours
+      (setFill/StrokeRGBColor), line width (incl. gstate LW), paths
+      (move/line/curve/rect/close) and paint ops (stroke/fill/both;
+      endPath = clip, ignored). Axes from the numeric tick labels in the
+      PDF text (− and the digits as separate items joined; "10"+
+      superscript n = 10^n), labels sharing a baseline (x) / a right edge
+      or a rotated baseline (y, R's rotated labels), split into monotonic
+      runs, snapped to the tick mark or grid line beside each label, fit
+      linear or log (max residual < 1.2% of range). Reading direction from
+      the whole page's text (landscape figure pages work). Classified by
+      style: polylines → line series; small closed/curved shapes →
+      markers (overlapping pieces = one marker; a lone dash = tick, not a
+      marker); filled axis-aligned rects → bars (vertical/horizontal from
+      the shared baseline; category from the text row next to it when
+      the axis isn't numeric); big filled polygons → "area" (off by
+      default). Skipped: near-white (ggplot grid), panel backgrounds,
+      axes/ticks/grid/error bars/frames (axis-aligned ≤5 vertices).
+      Legend: a sample with text right next to it names its series and
+      isn't data (numbers allowed, e.g. years; tick labels excluded;
+      space where the font size changes: BERT + subscript BASE). Markers
+      on a line's vertices merge into that line (tolerance ⅓ marker size
+      — triangles aren't centred in their box). R type="b" dashes off by
+      default. A box holding 2+ full axes shows a "more than one chart"
+      warning. Rounding: 0.2 pt of the axis for values from the drawing
+      (R writes 0.01 pt), 1 pt for clicked/traced; log axes in
+      significant digits.
+      IMAGE CHARTS: "This chart is a picture" → set axes by hand (Pick
+      X1/X2/Y1/Y2 on the page + type values, log option), then "Trace a
+      colour" (click a line/point; colour match within 70 RGB in the
+      plot area; as line = mean y per pixel column, ~150 points; as
+      points = connected blobs). "Click to add points" for anything else.
+      The panel shrinks to its header while clicking on the page (it
+      covered the chart); narrower than the table panel (470px) so the
+      chart stays visible with the found points drawn on it.
+      Export: CSV (series,x,y; BOM) and Copy for Excel/Sheets; series can
+      be renamed or left out. Table tool and plot tool close each other.
+      Tool finder: new built-in card "Table → CSV & Plot → data" (in Data
+      extraction & digitizing) + "On ScienceEcosystem" notes on
+      WebPlotDigitizer, PlotDigitizer, Engauge, Tabula (12 built-ins).
+      VERIFIED with ground truth: matplotlib (line+markers+legend,
+      scatter with negative axes, grouped bars + error bars, log axis,
+      two panels, image chart) and R (ggplot scatter/line, base barplot,
+      base type="b" with rotated labels) — 165/168 exported values
+      identical to the source data, the other 3 are log values at 4
+      significant digits; image chart traced to median 0.011 / max 0.025
+      on a 0–10 axis. Real paper: BERT Fig. 5 → two named series, clean
+      values. Chrome UI run: box drag, CSV/copy, rename/untick, manual
+      axes + trace, click-add/remove, zoom, Figures button, phone 390px,
+      no page errors. Most figures in the other test papers (PLOS, MDPI,
+      Frontiers) are embedded images → the trace path.
+      KNOWN LIMITS: dates/categorical x on line charts (x left empty /
+      set by hand), stacked bars give the top of each segment, text drawn
+      as outlines isn't readable, image tracing picks up axes when the
+      series is black. service worker → se-v24.
+
 - [x] Table → CSV in the PDF reader + Tools menu → one link
       (2026-12-15) — user: "start with the table extractor" (first of
       the TOOLS WE BUILD backlog; plot digitizer next).
@@ -874,7 +936,8 @@ JOURNAL / DATA PAGES (later)
 - [ ] re3data recommended repositories on data & code page ✅
 
 TOOLS WE BUILD (later)
-- [ ] Plot digitizer in the PDF reader (WebPlotDigitizer-style)
+- [x] Plot digitizer in the PDF reader (WebPlotDigitizer-style) —
+      done 2026-12-15, see log
 - [x] Table extraction from PDFs (Tabula-style, pdf.js positions) —
       done 2026-12-15, see log
 - [ ] Reference checker: PDF upload via GROBID (needs own server)

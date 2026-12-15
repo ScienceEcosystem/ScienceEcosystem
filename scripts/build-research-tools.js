@@ -83,6 +83,9 @@ const BUILT_IN = [
   { name: 'Library & PDF reader', href: 'library.html',
     desc: 'Save papers into collections with tags and notes, store and read PDFs, find duplicates, sync with Zotero, and export BibTeX/RIS.',
     alsoIn: ['Reference management', 'Reading'], search: 'library reference manager pdf reader collections zotero sync bibtex ris duplicates' },
+  { name: 'Table → CSV & Plot → data', href: 'library.html', where: 'PDF reader toolbar',
+    desc: 'In the PDF reader: draw a box around a table to get it as CSV/Excel, or around a chart to get its data points — read exactly from the PDF for vector charts (axes from the tick labels, series named from the legend), traced by colour for charts that are images.',
+    alsoIn: ['Data extraction & digitizing'], search: 'table extraction pdf csv excel tabula plot digitizer graph chart data points extract numbers webplotdigitizer scatter line bar meta-analysis' },
   { name: 'Cite panel', href: 'paper.html?id=W3103727569', where: 'every paper',
     desc: 'Cite any paper in APA, MLA, Chicago, Harvard, Vancouver, IEEE, Nature or any of 10,000 journal styles (CSL); BibTeX and RIS; pastes into Word with formatting.',
     alsoIn: ['Citation helper', 'Reference management'], search: 'cite citation formatter apa mla chicago harvard vancouver csl bibtex ris' },
@@ -103,6 +106,10 @@ const BUILT_IN = [
 // ── External tools whose data we show on our own pages ───────────────────
 // Keyed by the exact catalog name. A small note on the card says where.
 const ON_SITE = {
+  'WebPlotDigitizer': ['PDF reader → Plot → data: chart data read straight from the PDF', null],
+  'PlotDigitizer': ['PDF reader → Plot → data: chart data read straight from the PDF', null],
+  'Engauge Digitizer': ['PDF reader → Plot → data: chart data read straight from the PDF', null],
+  'Tabula': ['PDF reader → Table → CSV', null],
   'GBIF': ['species topic pages: occurrence map and records', 'topic.html?id=Panthera_leo'],
   'iNaturalist': ['species topic pages: recent observations and photos', 'topic.html?id=Panthera_leo'],
   'IUCN Red List': ['species topic pages: Red List status', 'topic.html?id=Panthera_leo'],
