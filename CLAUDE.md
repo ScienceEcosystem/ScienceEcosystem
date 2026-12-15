@@ -12,6 +12,30 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Uploaded PDFs stored cut short (2026-12-15) — user re-attached
+      Chester & Robson 2013 (Biol. Conserv., 12 pages, 436 KB) after
+      removing it; the reader said "PDF no longer available … Invalid Root
+      reference". The file itself opens fine in our pdf.js. Cause: the
+      hand-written parseMultipartForm() (server/index.js, used by every
+      upload: Attach PDF, Add PDF import, attachments, avatar, materials)
+      did raw.split("\r\n\r\n") and kept only the first two pieces, so a
+      file containing a blank CRLF line was stored only up to that point
+      — this PDF has one at byte 143,870, and cutting it there gives the
+      exact same pdf.js error. Broken since the parser existed; any
+      earlier upload with CRLF CRLF inside (common in PDFs with CRLF line
+      endings, zip/docx too) is stored truncated and must be re-attached
+      (can't be repaired — the rest was never stored). New
+      parseMultipartBuffer() works on bytes: parts end at CRLF--boundary,
+      headers end at the FIRST blank line; also quoted boundaries; header/
+      field text as UTF-8 (non-ASCII filenames and titles were read as
+      latin1). Reader: an unreadable stored copy now says it's damaged and
+      to Remove PDF + attach again (was "lost when the server restarted").
+      Verified: FormData round-trips byte-identical (this PDF, files
+      starting/ending with CRLF, "--" lines, 300 KB random bytes, 2 files +
+      UTF-8 fields); real server with a disposable dev-branch user: attach
+      → remove → attach → stored 436,038 bytes, reader opens 12 pages; the
+      truncated copy shows the new message. service worker → se-v28.
+
 - [x] Statistics check, statcheck-style (2026-12-15) — user: "start the
       stats check". NEW scripts/stats-check.js (window.SEStatCheck, no
       DOM): finds results written the APA way — t(df), F(df1, df2),

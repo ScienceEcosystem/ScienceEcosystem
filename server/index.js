@@ -2603,12 +2603,56 @@ app.get("/auth/orcid/callback", async (req, res) => {
 /* ---------------------------
    Upload helpers (materials)
 ----------------------------*/
+// Parses multipart/form-data on raw bytes. Parts are delimited by
+// CRLF + "--boundary" (RFC 7578); within a part only the FIRST blank line
+// separates headers from the body. The old string-based parser split each
+// part at every "\r\n\r\n" and kept the first two pieces, so any file
+// containing a blank CRLF line (common in PDFs with CRLF line endings) was
+// silently cut short there and stored truncated ("Invalid Root reference"
+// in the reader). Headers and text fields are UTF-8 (non-ASCII filenames
+// and titles used to be read as latin1).
+function parseMultipartBuffer(buffer, boundaryStr) {
+  const delim = Buffer.from(`--${boundaryStr}`);
+  const nextDelim = Buffer.from(`\r\n--${boundaryStr}`);
+  const fields = {};
+  const files = [];
+  let pos = buffer.indexOf(delim);
+  while (pos !== -1) {
+    let start = pos + delim.length;
+    if (buffer[start] === 0x2d && buffer[start + 1] === 0x2d) break; // closing "--boundary--"
+    if (buffer[start] === 0x0d && buffer[start + 1] === 0x0a) start += 2;
+    const end = buffer.indexOf(nextDelim, start);
+    if (end === -1) break;
+    const part = buffer.subarray(start, end);
+    pos = end + 2;
+
+    const headerEnd = part.indexOf("\r\n\r\n");
+    if (headerEnd === -1) continue;
+    const headerLines = part.subarray(0, headerEnd).toString("utf8").split("\r\n").filter(Boolean);
+    const body = part.subarray(headerEnd + 4);
+    const dispoLine = headerLines.find(l => l.toLowerCase().startsWith("content-disposition"));
+    if (!dispoLine) continue;
+    const nameMatch = dispoLine.match(/\bname="([^"]*)"/i);
+    const filenameMatch = dispoLine.match(/filename="([^"]*)"/i);
+
+    if (filenameMatch && filenameMatch[1]) {
+      const typeLine = headerLines.find(l => l.toLowerCase().startsWith("content-type"));
+      const contentType = typeLine ? typeLine.split(":").slice(1).join(":").trim() : null;
+      const buf = Buffer.from(body); // own copy, not a view on the whole request
+      files.push({ field: nameMatch?.[1] || "file", filename: filenameMatch[1], buffer: buf, size: buf.length, contentType });
+    } else if (nameMatch) {
+      fields[nameMatch[1]] = body.toString("utf8").trim();
+    }
+  }
+  return { fields, files };
+}
+
 async function parseMultipartForm(req, maxSize = 15 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const ctype = req.headers["content-type"] || "";
-    const boundaryMatch = ctype.match(/boundary=([^;]+)/i);
+    const boundaryMatch = ctype.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
     if (!boundaryMatch) return reject(new Error("Missing multipart boundary"));
-    const boundary = `--${boundaryMatch[1]}`;
+    const boundaryStr = (boundaryMatch[1] || boundaryMatch[2]).trim();
     const chunks = [];
     let total = 0;
 
@@ -2623,32 +2667,8 @@ async function parseMultipartForm(req, maxSize = 15 * 1024 * 1024) {
     });
     req.on("error", reject);
     req.on("end", () => {
-      const buffer = Buffer.concat(chunks);
-      const parts = buffer.toString("binary").split(boundary).filter(Boolean);
-      const fields = {};
-      const files = [];
-
-      for (const raw of parts) {
-        if (raw === "--\r\n" || raw === "--") continue;
-        const [rawHeaders, rawBody] = raw.split("\r\n\r\n");
-        if (!rawHeaders || !rawBody) continue;
-        const headerLines = rawHeaders.trim().split("\r\n").filter(Boolean);
-        const dispoLine = headerLines.find(l => l.toLowerCase().startsWith("content-disposition"));
-        if (!dispoLine) continue;
-        const nameMatch = dispoLine.match(/name="([^"]+)"/i);
-        const filenameMatch = dispoLine.match(/filename="([^"]*)"/i);
-        const content = rawBody.replace(/^\r\n/, "").replace(/\r\n--$/, "").replace(/\r\n$/, "");
-
-        if (filenameMatch && filenameMatch[1]) {
-          const typeLine = headerLines.find(l => l.toLowerCase().startsWith("content-type"));
-          const contentType = typeLine ? typeLine.split(":").slice(1).join(":").trim() : null;
-          const buf = Buffer.from(content, "binary");
-          files.push({ field: nameMatch?.[1] || "file", filename: filenameMatch[1], buffer: buf, size: buf.length, contentType });
-        } else if (nameMatch) {
-          fields[nameMatch[1]] = content.trim();
-        }
-      }
-      resolve({ fields, files });
+      try { resolve(parseMultipartBuffer(Buffer.concat(chunks), boundaryStr)); }
+      catch (e) { reject(e); }
     });
   });
 }

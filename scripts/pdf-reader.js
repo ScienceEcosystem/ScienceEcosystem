@@ -388,7 +388,13 @@ async function loadPDF(url, silent) {
     } catch (err) {
       if (await tryLoadOaFallback(url)) return true;
       if (silent) return false;
-      showPdfError('Could not load PDF: ' + String(err), true);
+      // The file arrived but isn't a readable PDF: the stored copy itself is
+      // damaged (e.g. cut short by the old upload parser), so re-attaching
+      // fixes it — not "lost when the server restarted".
+      const damaged = /InvalidPDF|Invalid Root|Invalid PDF structure|Invalid XRef|missing PDF|Bad end/i.test(String(err && (err.name + ' ' + err.message) || err));
+      showPdfError(damaged
+        ? 'The stored copy of this PDF is damaged, so it can\'t be opened. In your library, use "Remove PDF…" on this item and attach the PDF again.'
+        : 'Could not load PDF: ' + String(err), true);
       return false;
     }
   }
