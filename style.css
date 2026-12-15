@@ -2448,6 +2448,7 @@ body.tbl-drawing .pdf-page-wrap { outline: 1px dashed #7dd3fc; }
 .tbl-opts { display: flex; flex-wrap: wrap; gap: .4rem .9rem; align-items: center; font-size: .84rem; }
 .tbl-opts label { display: inline-flex; align-items: center; gap: .3rem; }
 .tbl-tip { margin: 0; font-size: .78rem; color: #475569; }
+.tbl-ocr { color: #92400e; font-weight: 600; }
 .tbl-note { margin: 0; font-size: .75rem; color: #475569; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; }
 .tbl-msg { margin: .3rem 0; font-size: .88rem; }
 .tbl-scroll { overflow: auto; flex: 1; min-height: 80px; border: 1px solid #e5e7eb; border-radius: 6px; }
@@ -2499,3 +2500,9 @@ body.plot-drawing .pdf-page-wrap { outline: 1px dashed #7dd3fc; }
 .plot-done { margin-left: auto; }
 @media (min-width: 701px) { .plot-panel { width: min(470px, calc(100vw - 32px)); max-height: 72vh; } }
 .plot-panel > .tbl-scroll { flex-shrink: 1; }
+
+/* Library inspector: removing a PDF is a small text link on the far right
+   (it sat as a full button next to the others and was easy to hit by accident) */
+.lib-remove-pdf { margin-left: auto; align-self: center; background: none; border: 0; padding: .1rem .2rem; font-size: .74rem; color: #b91c1c; text-decoration: underline; cursor: pointer; }
+.lib-remove-pdf:hover, .lib-remove-pdf:focus-visible { color: #7f1d1d; }
+.lib-remove-pdf:disabled { color: #64748b; text-decoration: none; cursor: default; }

@@ -1653,7 +1653,7 @@
           <!-- PDF -->
           <div style="display:flex;flex-wrap:wrap;gap:.3rem;padding:.4rem 0;border-bottom:1px solid #f0f0f0;">
             ${localPdf
-              ?`<button class="btn btn-secondary" id="deletePdfBtn" style="font-size:.79rem;padding:.22rem .5rem;">Remove PDF</button>${!item.openalex_id ? ` <button class="btn btn-secondary" id="retrieveMetaBtn" style="font-size:.79rem;padding:.22rem .5rem;" title="Read the PDF and fill in title, authors, journal and year — like Zotero's Retrieve Metadata">Retrieve metadata from PDF</button>` : ""}`
+              ?`${!item.openalex_id ? `<button class="btn btn-secondary" id="retrieveMetaBtn" style="font-size:.79rem;padding:.22rem .5rem;" title="Read the PDF and fill in title, authors, journal and year — like Zotero's Retrieve Metadata">Retrieve metadata from PDF</button>` : `<span class="muted" style="font-size:.79rem;align-self:center;">PDF attached</span>`}<button type="button" class="lib-remove-pdf" id="deletePdfBtn" title="Delete the attached PDF file from this item">Remove PDF…</button>`
               :`<button class="btn btn-secondary" id="uploadPdfBtn" style="font-size:.79rem;padding:.22rem .5rem;">Attach PDF</button><input id="uploadPdfInput" type="file" accept="application/pdf" style="display:none;">`
             }
           </div>
@@ -1925,6 +1925,7 @@
     });
     $("#deletePdfBtn")?.addEventListener("click", async()=>{
       const btn=$("#deletePdfBtn"); if(!btn) return;
+      if(!confirm("Remove the attached PDF from this item? The file is deleted; your notes and highlights stay.")) return;
       const prev=btn.textContent; btn.disabled=true; btn.textContent="Removing…";
       try{
         await api(`/api/library/pdf?paper_id=${encodeURIComponent(id)}`,{method:"DELETE"});

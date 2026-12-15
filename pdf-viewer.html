@@ -531,8 +531,11 @@
       <!-- Info tab -->
       <div id="tabInfo" class="pdf-tab-panel">
         <div id="pdfMetadata" class="paper-metadata"><div class="loading-spinner">Loading paper info...</div></div>
-        <div style="display:flex;gap:.4rem;margin:-.75rem 0 1.25rem;">
+        <div style="display:flex;flex-wrap:wrap;gap:.4rem;margin:-.75rem 0 1.25rem;">
           <button id="downloadPdfBtn" class="btn btn-secondary btn-xs" title="Download this PDF">⬇ Download PDF</button>
+          <!-- data tools: draw a box on the page (scripts/pdf-table.js, pdf-plot.js) -->
+          <button id="tblExtractBtn" class="btn btn-secondary btn-xs" title="Draw a box around a table on the page to get it as CSV / Excel">▦ Table → CSV</button>
+          <button id="plotExtractBtn" class="btn btn-secondary btn-xs" title="Draw a box around a chart on the page to get its data points as CSV / Excel">📈 Plot → data</button>
         </div>
         <h3 style="margin:1.5rem 0 .5rem;font-size:1rem;">Research Objects</h3>
         <div id="pdfResearchObjects"><div class="loading-spinner">Loading...</div></div>
@@ -579,9 +582,6 @@
         <button id="annotNoteBtn" class="btn btn-secondary btn-xs" title="Click anywhere on the page to pin a free-floating note — to highlight or comment on text, just select it">📌 Pin note</button>
         <button id="annotEraseBtn" class="btn btn-secondary btn-xs">Erase</button>
         <button id="annotClearBtn" class="btn btn-secondary btn-xs">Clear All</button>
-        <div style="width:1px;height:18px;background:#dee2e6;margin:0 .2rem;"></div>
-        <button id="tblExtractBtn" class="btn btn-secondary btn-xs" title="Draw a box around a table to get it as CSV / Excel">▦ Table → CSV</button>
-        <button id="plotExtractBtn" class="btn btn-secondary btn-xs" title="Draw a box around a chart to get its data points as CSV / Excel">📈 Plot → data</button>
         <div style="width:1px;height:18px;background:#dee2e6;margin:0 .2rem;"></div>
         <!-- Zoom controls — the % readout doubles as a button opening a
              preset menu (50–200%, Fit width, Fit page), so zoom presets

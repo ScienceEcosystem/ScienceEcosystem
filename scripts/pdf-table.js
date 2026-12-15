@@ -247,12 +247,16 @@
     return { rows: rows.slice(a, z), caption: rows.slice(0, a).map(text).join(" "), notes: rows.slice(z).map(text).join(" ").replace(/(\w)- (\w)/g, "$1$2") };
   }
 
-  // A line "is a record" when it has a row label and fills (nearly) every
-  // column, mostly with numbers or the usual "no value" marks (-, –, NA, n/a,
-  // NR). A second header line ("| 392k | 363k |…") has no row label.
+  // A line "is a record" when it fills (nearly) every column, mostly with
+  // numbers or the usual "no value" marks (-, –, NA, n/a, NR)
   function recordRows(grid, nc) {
     const isNum = (x) => /^[\s(\[]*(?:[-−–+<>≤≥~]?\s*[\d.,]+|[-–—]+\s*$|n\.?\s?a\.?\s*$|NR\s*$)/i.test(x);
-    return grid.map((row) => { const f = row.filter((x) => x.trim()); return !!(row[0] || "").trim() && f.length >= Math.max(2, nc <= 4 ? nc : nc - 1) && f.filter(isNum).length >= 0.5 * f.length; });
+    // "every column" = the columns most lines use (a column that's mostly empty —
+    // a note mark, significance stars, a stray gap — doesn't count)
+    const used = Array.from({ length: nc }, (_, k) => grid.filter((r) => (r[k] || "").trim()).length >= 0.15 * grid.length);
+    const nu = used.filter(Boolean).length || nc;
+    const need = Math.max(2, nu <= 4 ? nu : nu - (nu >= 7 ? 2 : 1));
+    return grid.map((row) => { const f = row.filter((x, k) => used[k] && x.trim()); const all = row.filter((x) => x.trim()); return f.length >= need && all.filter(isNum).length >= 0.5 * all.length; });
   }
   function textRowCells() {
     const B = [...T.bounds].sort((a, b) => a - b), nc = B.length + 1, fs = T.fs;
@@ -314,6 +318,9 @@
       grid = grid.map((r) => r.map((x) => x.replace(/−/g, "-").replace(/(^|[\s(\[])[–‒](?=\d)/g, "$1-")
         .replace(/(\d)\s?[\u00b7\u2219\ufffd]\s?(?=\d)/g, "$1.").replace(/\s+/g, " ").trim()));
     }
+    // text recognition reads significance stars as k, x or %: a cell made only
+    // of such marks is stars (at most ***)
+    if (T.ocr) grid = grid.map((r) => r.map((x) => (/^[*kKxX%\s]+$/.test(x) && /[*kKxX%]/.test(x) ? "*".repeat(Math.min(3, x.replace(/\s/g, "").length)) : x)));
     // any other unmapped glyph (often a superscript note mark) is unreadable: drop it
     grid = grid.map((r) => r.map((x) => x.replace(/\ufffd/g, "").replace(/\s{2,}/g, " ").trim()));
     // a column of nothing but bullet marks belongs to the text next to it
@@ -327,19 +334,83 @@
     T.edited = false;
   }
 
+  // ───────── text recognition fallback ─────────
+  // Some tables have no text at all: the journal turned a pasted Excel table
+  // into drawn letter shapes, or pasted it as a picture, or the page is a
+  // scan. Render just the box sharply and read it with the reader's own OCR
+  // engine (Tesseract.js, /ocr/, runs in the browser — nothing is sent).
+  let ocrWorker = null;
+  function getOcrWorker() {
+    if (!ocrWorker) ocrWorker = (async () => {
+      if (!window.Tesseract) await new Promise((res, rej) => {
+        const s = document.createElement("script");
+        s.src = "/ocr/js/tesseract.min.js"; s.onload = res; s.onerror = () => rej(new Error("Could not load text recognition"));
+        document.head.appendChild(s);
+      });
+      const w = await window.Tesseract.createWorker("eng", 1, { workerPath: "/ocr/js/worker.min.js", corePath: "/ocr/core", langPath: "/ocr/lang", workerBlobURL: false });
+      // sparse text: find every word, in any layout (tables aren't paragraphs)
+      await w.setParameters({ tessedit_pageseg_mode: "11" });
+      return w;
+    })().catch((e) => { ocrWorker = null; throw e; });
+    return ocrWorker;
+  }
+  async function ocrFrags(page, rect) {
+    const worker = await getOcrWorker();
+    const [x0, y0, x1, y1] = rect;
+    // ~400 dpi, at most ~3000 px on the long side
+    const sc = Math.max(2, Math.min(5.5, 3000 / Math.max(x1 - x0, y1 - y0, 1)));
+    const vp = page.getViewport({ scale: sc });
+    const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => vp.convertToViewportPoint(x, y));
+    const L = Math.floor(Math.min(...pts.map((p) => p[0]))), Tp = Math.floor(Math.min(...pts.map((p) => p[1])));
+    const c = document.createElement("canvas");
+    c.width = Math.ceil(Math.max(...pts.map((p) => p[0]))) - L; c.height = Math.ceil(Math.max(...pts.map((p) => p[1]))) - Tp;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: ctx, viewport: vp, transform: [1, 0, 0, 1, -L, -Tp], background: "#fff" }).promise;
+    // Coloured cells (Excel-style green/red significance shading) turn as dark
+    // as the text once Tesseract makes the image black and white. Keep each
+    // pixel's brightest channel: black text stays dark, any colour goes light.
+    const img = ctx.getImageData(0, 0, c.width, c.height), px = img.data;
+    for (let i = 0; i < px.length; i += 4) { const v = Math.max(px[i], px[i + 1], px[i + 2]); px[i] = px[i + 1] = px[i + 2] = v; }
+    ctx.putImageData(img, 0, 0);
+    const { data } = await worker.recognize(c, {}, { blocks: true });
+    c.width = c.height = 0;
+    const words = [];
+    for (const b of data.blocks || []) for (const pg of b.paragraphs || []) for (const l of pg.lines || []) for (const w of l.words || []) {
+      const t = (w.text || "").trim();
+      if (!t || (w.confidence ?? 100) < 30) continue;
+      const a = vp.convertToPdfPoint(w.bbox.x0 + L, w.bbox.y1 + Tp), z = vp.convertToPdfPoint(w.bbox.x1 + L, w.bbox.y0 + Tp);
+      words.push({ t, u0: Math.min(a[0], z[0]), u1: Math.max(a[0], z[0]), bot: Math.min(a[1], z[1]), top: Math.max(a[1], z[1]), conf: w.confidence });
+    }
+    if (!words.length) return null;
+    // one height for all (a word's box depends on its letters: "Year" vs "Site")
+    const h = median(words.map((w) => w.top - w.bot)) || 8;
+    const F = frame(0);
+    const frags = words.map((w) => ({ t: w.t, u0: w.u0, u1: w.u1, v: w.bot + 0.2 * h, h, font: "ocr" }));
+    return { F, frags, ext: { u0: Math.min(x0, x1), u1: Math.max(x0, x1), v0: Math.min(y0, y1), v1: Math.max(y0, y1) }, low: words.filter((w) => w.conf < 70).length };
+  }
+
   async function extract(pageNum, rect, preset) {
     const { page, items } = await pageData(pageNum);
     const scanned = g("_scannedPages");
-    const res = fragsIn(items, rect);
-    T = { page: pageNum, rect, pageObj: page, opts: T?.opts || { join: false, clean: true }, caption: preset?.caption || null, number: preset?.number || null };
-    if (!res || !res.frags.length) {
-      T.empty = true;
-      T.message = scanned && scanned.has && scanned.has(pageNum)
-        ? "This page is a scan, so there is no text to read the table from. Table extraction needs a PDF with real text."
-        : "No text found in this box. Draw the box around the table's text (a table that is a picture can't be read).";
-      T.grid = []; T.bounds = []; T.rows = [];
+    let res = fragsIn(items, rect);
+    const me = (T = { page: pageNum, rect, pageObj: page, opts: T?.opts || { join: false, clean: true }, caption: preset?.caption || null, number: preset?.number || null });
+    // (almost) no text in the box: the table is drawn shapes, a picture or a scan
+    if (!res || res.frags.length < 6) {
+      T.empty = true; T.busy = true; T.grid = []; T.bounds = []; T.rows = [];
+      T.message = "This table has no text in the PDF (it is drawn as shapes, a picture or a scan). Reading it with text recognition… (the first time takes a few seconds)";
       render(); drawOverlay();
-      return T;
+      const o = await ocrFrags(page, rect).catch((e) => { console.warn("Table OCR failed:", e); return null; });
+      if (T !== me) return me; // closed or replaced meanwhile
+      T.busy = false;
+      if (o && o.frags.length >= 4) { res = o; T.empty = false; T.ocr = { low: o.low }; }
+      else {
+        T.message = scanned && scanned.has && scanned.has(pageNum)
+          ? "This page is a scan and text recognition found no table text in the box. Try a tighter box around the table."
+          : "No text found in this box, and text recognition couldn't read any either. Draw the box around the table.";
+        render(); drawOverlay();
+        return T;
+      }
     }
     T.F = res.F; T.ext = res.ext;
     T.fs = median(res.frags.map((f) => f.h)) || 8;
@@ -353,7 +424,9 @@
     // Ruled tables: vertical rules are the columns, horizontal rules the rows
     // vertical rules win; whitespace gaps fill in columns that have no rule
     const ws = autoColumns(T.rows, T.fs);
-    T.bounds = T.rules.v.length >= 2 ? [...T.rules.v]
+    // (text recognised from shapes: the drawn letters and cell shading also make
+    // "rules", so a clear whitespace gap counts as a column too)
+    T.bounds = T.rules.v.length >= 2 && !T.ocr ? [...T.rules.v]
       : [...T.rules.v, ...ws.filter((u) => !T.rules.v.some((r) => Math.abs(r - u) < Math.max(6, T.fs)))].sort((a, b) => a - b);
     T.autoBounds = [...T.bounds];
     T.canRule = T.rules.h.length >= 1;
@@ -635,7 +708,7 @@
     const head = `<tr><th></th>${Array.from({ length: nc }, (_, c) => `<th><button type="button" class="tbl-mini" data-act="delcol" data-c="${c}" title="Delete column ${c + 1}">✕</button></th>`).join("")}</tr>`;
     const body = T.grid.map((r, i) => `<tr><th class="tbl-rowh"><button type="button" class="tbl-mini" data-act="joinup" data-r="${i}" title="Join with the row above"${i ? "" : " disabled"}>⤒</button><button type="button" class="tbl-mini" data-act="delrow" data-r="${i}" title="Delete row">✕</button></th>${Array.from({ length: nc }, (_, c) => `<td contenteditable="true" data-r="${i}" data-c="${c}">${esc(r[c] || "")}</td>`).join("")}</tr>`).join("");
     p.innerHTML = `
-      <header class="tbl-head"><strong>${esc(title)}</strong><span class="muted"> \u00b7 page ${T.page} \u00b7 ${nr} rows × ${nc} columns${T.ruled ? " \u00b7 rows from ruled lines" : T.rules?.v.length ? " \u00b7 columns from ruled lines" : ""}</span><button type="button" class="tbl-min" data-act="min" aria-label="Shrink panel" title="Shrink / expand">${collapsed ? "▴" : "▾"}</button><button type="button" class="tbl-x" data-act="close" aria-label="Close">✕</button></header>
+      <header class="tbl-head"><strong>${esc(title)}</strong><span class="muted"> \u00b7 page ${T.page} \u00b7 ${nr} rows × ${nc} columns${T.ruled ? " \u00b7 rows from ruled lines" : T.rules?.v.length ? " \u00b7 columns from ruled lines" : ""}${T.ocr ? " \u00b7 <span class=\"tbl-ocr\" title=\"The PDF has no text for this table: it was read from its image. Check the numbers against the page.\">read by text recognition — check the numbers</span>" : ""}</span><button type="button" class="tbl-min" data-act="min" aria-label="Shrink panel" title="Shrink / expand">${collapsed ? "▴" : "▾"}</button><button type="button" class="tbl-x" data-act="close" aria-label="Close">✕</button></header>
       <div class="tbl-opts">
         ${T.canRule ? `<label title="Use the table's printed horizontal lines: lines between two rules that only continue a cell are joined into one row"><input type="checkbox" id="tblRuled"${T.ruled ? " checked" : ""}> Rows follow ruled lines</label>` : ""}
         <label title="Rows with text in less than half the columns are joined to the row above"><input type="checkbox" id="tblJoin"${T.opts.join ? " checked" : ""}> Join wrapped lines</label>

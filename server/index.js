@@ -4771,73 +4771,57 @@ app.get("/api/library/search-pdfs", async (req, res) => {
   }
 });
 
+// Removing an item's PDF always ends with the item having no PDF: the
+// database rows are cleared even when deleting the stored file fails (a
+// failed file delete used to stop here with a 500, leaving the item stuck
+// showing "Remove PDF" for a file that may already be gone). A file left
+// behind in storage is only logged.
+async function removeLibraryPdf(orcid, paperId) {
+  const { rows } = await pool.query(
+    `SELECT id, storage_path FROM library_pdfs WHERE orcid=$1 AND paper_id=$2`,
+    [orcid, paperId]
+  );
+  const item = await pool.query(`SELECT local_pdf_path FROM library_items WHERE orcid=$1 AND id=$2`, [orcid, paperId]);
+  const paths = [...new Set([...rows.map(r => r.storage_path), item.rows[0]?.local_pdf_path].filter(Boolean))];
+  for (const stored of paths) {
+    try {
+      if (stored.startsWith("r2:")) await deleteFromR2(stored.slice(3));
+      else {
+        let candidate = stored;
+        if (!path.isAbsolute(candidate)) candidate = path.join(staticRoot, candidate.startsWith("/") ? candidate.slice(1) : candidate);
+        await fsp.unlink(ensureSafePath(pdfUploadDir, candidate)).catch(e => { if (e.code !== "ENOENT") throw e; });
+      }
+    } catch (e) {
+      console.warn(`remove PDF ${orcid}/${paperId}: stored file not deleted (${stored}):`, e?.message || e);
+    }
+  }
+  await pool.query(`DELETE FROM library_pdfs WHERE orcid=$1 AND paper_id=$2`, [orcid, paperId]);
+  const upd = await pool.query(`UPDATE library_items SET local_pdf_path=NULL WHERE orcid=$1 AND id=$2`, [orcid, paperId]);
+  if (!upd.rowCount) console.warn(`remove PDF: no library_items row matched id=${paperId} orcid=${orcid}`);
+}
+
 app.delete("/api/library/pdf", async (req, res) => {
   const sess = await requireAuth(req, res); if (!sess) return;
   const paperId = String(req.query?.paper_id || "").trim();
   if (!paperId) return res.status(400).json({ error: "paper_id required" });
-  const { rows } = await pool.query(
-    `SELECT id, paper_id, storage_path FROM library_pdfs WHERE orcid=$1 AND paper_id=$2`,
-    [sess.orcid, paperId]
-  );
-  if (!rows.length) {
-    // No library_pdfs row — just clear the dangling local_pdf_path reference.
-    const upd = await pool.query(
-      `UPDATE library_items SET local_pdf_path=NULL WHERE orcid=$1 AND id=$2`,
-      [sess.orcid, paperId]
-    );
-    if (!upd.rowCount) console.warn(`DELETE /api/library/pdf: no library_items row matched id=${paperId} orcid=${sess.orcid}`);
-    return res.json({ ok: true });
-  }
   try {
-    const stored = rows[0].storage_path;
-    const storedPaperId = rows[0].paper_id;
-    if (stored && stored.startsWith("r2:")) {
-      await deleteFromR2(stored.slice(3));
-    } else if (stored) {
-      let candidate = stored;
-      if (!path.isAbsolute(candidate)) {
-        const rel = candidate.startsWith("/") ? candidate.slice(1) : candidate;
-        candidate = path.join(staticRoot, rel);
-      }
-      await fsp.unlink(candidate).catch(e => { if (e.code !== "ENOENT") throw e; });
-    }
-    await pool.query(`DELETE FROM library_pdfs WHERE id=$1`, [rows[0].id]);
-    const upd2 = await pool.query(
-      `UPDATE library_items SET local_pdf_path=NULL WHERE orcid=$1 AND id=$2`,
-      [sess.orcid, storedPaperId]
-    );
-    if (!upd2.rowCount) console.warn(`DELETE /api/library/pdf: library_pdfs deleted but no library_items row matched id=${storedPaperId} orcid=${sess.orcid}`);
+    await removeLibraryPdf(sess.orcid, paperId);
     res.json({ ok: true });
   } catch (e) {
     console.error("DELETE /api/library/pdf failed:", e);
-    res.status(500).json({ error: "Failed to delete PDF" });
+    res.status(500).json({ error: "Failed to remove PDF" });
   }
 });
 
 app.delete("/api/library/pdf/:paperId", async (req, res) => {
   const sess = await requireAuth(req, res); if (!sess) return;
   const paperId = String(req.params.paperId || "");
-  const { rows } = await pool.query(
-    `SELECT id, storage_path FROM library_pdfs WHERE orcid=$1 AND paper_id=$2`,
-    [sess.orcid, paperId]
-  );
-  if (!rows.length) return res.status(404).json({ error: "PDF not found" });
   try {
-    const stored = rows[0].storage_path;
-    if (stored && stored.startsWith("r2:")) {
-      await deleteFromR2(stored.slice(3));
-    } else if (stored) {
-      await fsp.unlink(stored).catch(e => { if (e.code !== "ENOENT") throw e; });
-    }
-    await pool.query(`DELETE FROM library_pdfs WHERE id=$1`, [rows[0].id]);
-    await pool.query(
-      `UPDATE library_items SET local_pdf_path=NULL WHERE orcid=$1 AND id=$2`,
-      [sess.orcid, paperId]
-    );
+    await removeLibraryPdf(sess.orcid, paperId);
     res.json({ ok: true });
   } catch (e) {
     console.error("DELETE /api/library/pdf failed:", e);
-    res.status(500).json({ error: "Failed to delete PDF" });
+    res.status(500).json({ error: "Failed to remove PDF" });
   }
 });
 

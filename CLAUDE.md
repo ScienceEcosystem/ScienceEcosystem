@@ -12,6 +12,41 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Table OCR fallback + stuck "Remove PDF" + data tools moved
+      (2026-12-15) — three user reports:
+      1) Fisheries Research 2025 Table 1 (MANOVA, Excel-style green/red
+      significance cells): "No text found". The PDF has NO text and no
+      image for it — Elsevier drew the pasted table's letters as vector
+      paths (714 paths, 0 images on page 3). New fallback in
+      scripts/pdf-table.js: < 6 text pieces in the box → render just the
+      box at ~400 dpi and read it with the reader's own Tesseract.js
+      (/ocr/, browser-only, sparse-text mode 11); each pixel = its
+      brightest channel first (coloured cells otherwise go as dark as
+      the text); words → the same row/column pipeline; whitespace gaps
+      count as columns too (drawn glyphs make fake "rules"); a cell of
+      only k/x/%/* = stars (≤ ***). Panel says "read by text
+      recognition — check the numbers". Also covers picture tables and
+      scans. Result: 26 rows × Variable/Factor/Df/Sum Sq/Mean Sq/F/Pr
+      read right in ~4 s; OCR slips remain ("meanli7", "meanBal38",
+      some stars missed). recordRows() now measures "fills every column"
+      against columns used on ≥15% of lines (a mostly empty stars or gap
+      column made the Year rows look short → rows merged) and no longer
+      needs a row label.
+      2) "Remove PDF" clicked by accident, item stuck showing Remove PDF
+      with no viewable PDF. Couldn't inspect the live DB from here; the
+      one real failure path in DELETE /api/library/pdf: a failed stored-
+      file delete (non-ENOENT, e.g. a legacy path) returned 500 BEFORE
+      clearing library_pdfs / local_pdf_path → stuck for good. Now
+      removeLibraryPdf() (both DELETE routes) always clears both rows;
+      a file left in storage is only logged (unlink also limited to the
+      uploads dir via ensureSafePath). Library inspector: "Remove PDF…"
+      is a small red text link on the far right with a confirm() (was a
+      full button next to Retrieve metadata).
+      3) Toolbar crowded: ▦ Table → CSV / 📈 Plot → data moved from the
+      reader's top toolbar to the Info tab next to ⬇ Download PDF.
+      Regression: 6 real PDFs unchanged vs the previous fix, sideways
+      table 6×13, interactive test passes. service worker → se-v26.
+
 - [x] Table → CSV: sideways tables + booktabs rows (2026-12-15) — user
       screenshot (their Hydrobiologia paper, Table 1 printed sideways in
       one column, Springer rules top/under header/bottom): all five lakes
