@@ -24,7 +24,7 @@ import * as z from "zod/v4";
 const { Pool } = pkg;
 const fsp = fs.promises;
 import paperRoutes from "../routes/paper.js";
-import citeRoutes, { citeDoi, CiteError } from "./cite.js";
+import citeRoutes, { citeDoi, CiteError, crossrefCsl } from "./cite.js";
 import refcheckRoutes from "./refcheck.js";
 import integrationRoutes from "./integrations.js";
 
@@ -755,6 +755,9 @@ async function pgInit() {
   await pool.query(`ALTER TABLE library_items ADD COLUMN IF NOT EXISTS annotations JSONB`);
   await pool.query(`ALTER TABLE library_items ADD COLUMN IF NOT EXISTS item_type TEXT`);
   await pool.query(`ALTER TABLE library_items ADD COLUMN IF NOT EXISTS extra_fields JSONB`);
+  // When the item's missing details (volume, pages…) were last looked up —
+  // POST /api/items/:id/fill-missing asks at most once a month per item.
+  await pool.query(`ALTER TABLE library_items ADD COLUMN IF NOT EXISTS meta_checked_at TIMESTAMPTZ`);
   await pool.query(`ALTER TABLE library_items ADD COLUMN IF NOT EXISTS read_status TEXT`);
   // DOIs are stored bare ("10.1111/geb.12578"). OpenAlex imports used to keep
   // its "https://doi.org/..." form, which citations then prefixed a second
@@ -1571,8 +1574,38 @@ function zoteroItemToLibrary(item) {
     tags,
     zotero_key: item.key,
     zotero_version: item.version || null,
-    collection_ids_zotero: Array.isArray(data.collections) ? data.collections : []
+    collection_ids_zotero: Array.isArray(data.collections) ? data.collections : [],
+    item_type: ZOTERO_ITEM_TYPES[data.itemType] || null,
+    extra_fields: zoteroExtraFields(data),
   };
+}
+
+// Zotero item types → library item types (others are left unset).
+const ZOTERO_ITEM_TYPES = {
+  journalArticle: "journal-article", book: "book", bookSection: "book-chapter",
+  conferencePaper: "conference-paper", preprint: "preprint", thesis: "dissertation",
+  report: "report", dataset: "dataset", webpage: "webpage", letter: "letter",
+};
+// Zotero's own volume/issue/pages/ISSN/… → our extra_fields keys.
+function zoteroExtraFields(data) {
+  const pick = (v) => { const t = String(v ?? "").trim(); return t || null; };
+  const extra = {
+    volume: pick(data.volume), issue: pick(data.issue), pages: pick(data.pages),
+    issn: pick(data.ISSN), isbn: pick(data.ISBN), edition: pick(data.edition),
+    publisher: pick(data.publisher || data.university || data.institution),
+    conference: pick(data.conferenceName), repository: pick(data.repository),
+    institution: pick(data.itemType === "thesis" ? (data.university || data.publisher) : data.institution),
+  };
+  if (data.itemType === "webpage") extra.url = pick(data.url);
+  for (const k of Object.keys(extra)) if (!extra[k]) delete extra[k];
+  return Object.keys(extra).length ? extra : null;
+}
+
+// SQL for "fill in extra_fields": keys from `incoming` are added, but a key
+// the item already has with a non-empty value stays as it is (the user's own
+// edits always win). NULL-safe on both sides.
+function MERGE_EXTRA_SQL(incoming, current = "extra_fields") {
+  return `(COALESCE(${incoming}::jsonb, '{}'::jsonb) || COALESCE((SELECT jsonb_object_agg(k, v) FROM jsonb_each(COALESCE(${current}, '{}'::jsonb)) AS e(k, v) WHERE v <> '""'::jsonb AND v <> 'null'::jsonb), '{}'::jsonb))`;
 }
 
 async function ensureZoteroCollections(orcid, zoteroUserId, apiKey) {
@@ -1692,9 +1725,10 @@ async function syncZoteroForUser(orcid) {
           await pool.query(
             `INSERT INTO library_items (
               orcid, id, title, openalex_url, doi, year, venue, authors, abstract, pdf_url,
-              zotero_key, zotero_version, last_synced_at, tags, notes_raw, collection_ids_zotero, meta_fresh, deleted_at
+              zotero_key, zotero_version, last_synced_at, tags, notes_raw, collection_ids_zotero, meta_fresh, deleted_at,
+              item_type, extra_fields
             )
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now(),$13,$14,$15,TRUE,NULL)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now(),$13,$14,$15,TRUE,NULL,$16,$17::jsonb)
              ON CONFLICT (orcid, id) DO UPDATE SET
                title=EXCLUDED.title,
                openalex_url=EXCLUDED.openalex_url,
@@ -1710,11 +1744,14 @@ async function syncZoteroForUser(orcid) {
                tags=EXCLUDED.tags,
                notes_raw=EXCLUDED.notes_raw,
                collection_ids_zotero=EXCLUDED.collection_ids_zotero,
-               meta_fresh=TRUE`,
+               meta_fresh=TRUE,
+               item_type=COALESCE(library_items.item_type, EXCLUDED.item_type),
+               extra_fields=${MERGE_EXTRA_SQL("EXCLUDED.extra_fields", "library_items.extra_fields")}`,
             [
               orcid, mapped.id, mapped.title, mapped.openalex_url, mapped.doi, mapped.year, mapped.venue,
               mapped.authors, mapped.abstract, mapped.pdf_url,
-              mapped.zotero_key, mapped.zotero_version, mapped.tags, null, mapped.collection_ids_zotero
+              mapped.zotero_key, mapped.zotero_version, mapped.tags, null, mapped.collection_ids_zotero,
+              mapped.item_type, mapped.extra_fields ? JSON.stringify(mapped.extra_fields) : null
             ]
           );
           itemsSynced += 1;
@@ -2260,6 +2297,7 @@ function libraryFieldsFromWork(work, fallbackDoi) {
     cited_by: work.cited_by_count ?? 0,
     abstract: work.abstract_inverted_index ? invertAbstract(work.abstract_inverted_index) : null,
     item_type: oaItemType(work),
+    extra_fields: oaExtraFields(work, oaItemType(work)),
   };
 }
 
@@ -3516,12 +3554,14 @@ function buildMcpServer(tokenInfo) {
       const year = w.publication_year ?? null;
       const venue = w.primary_location?.source?.display_name || null;
       const authors = (w.authorships || []).map(a => a?.author?.display_name).filter(Boolean).join(", ") || null;
+      const itemType = oaItemType(w);
+      const extra = oaExtraFields(w, itemType);
 
       await pool.query(
-        `INSERT INTO library_items (orcid, id, title, openalex_id, openalex_url, doi, year, venue, authors, meta_fresh)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)
+        `INSERT INTO library_items (orcid, id, title, openalex_id, openalex_url, doi, year, venue, authors, meta_fresh, item_type, extra_fields, meta_checked_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true,$10,$11::jsonb,now())
          ON CONFLICT (orcid, id) DO NOTHING`,
-        [orcid, itemId, title, itemId.startsWith("W") ? itemId : null, w.id || null, itemDoi, year, venue, authors]
+        [orcid, itemId, title, itemId.startsWith("W") ? itemId : null, w.id || null, itemDoi, year, venue, authors, itemType, extra ? JSON.stringify(extra) : null]
       );
 
       let filedInCollection = false;
@@ -4261,6 +4301,9 @@ app.patch("/api/library/:id", async (req, res) => {
     const ef = body.extra_fields;
     vals.push(ef && typeof ef === "object" ? JSON.stringify(ef) : null);
     sets.push(`extra_fields = $${vals.length}`);
+    // The user has set these details by hand: never look them up again
+    // (POST /api/items/:id/fill-missing would re-add a field they cleared).
+    sets.push(`meta_checked_at = '9999-12-31'::timestamptz`);
   }
   if (!sets.length) return res.status(400).json({ error: "Nothing to update" });
   const { rows } = await pool.query(
@@ -4877,9 +4920,10 @@ app.post("/api/library/:id/retrieve-metadata", async (req, res) => {
     const f = libraryFieldsFromWork(ident.work, ident.doi);
     const { rows: upd } = await pool.query(
       `UPDATE library_items SET title=COALESCE($3,title), openalex_id=$4, openalex_url=$5, doi=$6, year=$7, venue=$8,
-         authors=$9, cited_by=$10, abstract=COALESCE($11,abstract), item_type=COALESCE($12,item_type), meta_fresh=TRUE
-       WHERE orcid=$1 AND id=$2 RETURNING id, title, doi, year, venue, authors, openalex_id`,
-      [sess.orcid, itemId, f.title, f.openalex_id, f.openalex_url, f.doi, f.year, f.venue, f.authors, f.cited_by, f.abstract, f.item_type]
+         authors=$9, cited_by=$10, abstract=COALESCE($11,abstract), item_type=COALESCE($12,item_type), meta_fresh=TRUE,
+         extra_fields=${MERGE_EXTRA_SQL("$13")}, meta_checked_at=now()
+       WHERE orcid=$1 AND id=$2 RETURNING id, title, doi, year, venue, authors, openalex_id, item_type, extra_fields`,
+      [sess.orcid, itemId, f.title, f.openalex_id, f.openalex_url, f.doi, f.year, f.venue, f.authors, f.cited_by, f.abstract, f.item_type, f.extra_fields ? JSON.stringify(f.extra_fields) : null]
     );
     res.json({ found: true, matched_by: ident.matchedBy, item: upd[0] });
   } catch (e) {
@@ -4934,9 +4978,9 @@ app.post("/api/library/import-pdf", async (req, res) => {
 
     await pool.query(
       `INSERT INTO library_items (
-        orcid, id, title, openalex_id, openalex_url, doi, year, venue, authors, cited_by, abstract, pdf_url, meta_fresh, item_type
+        orcid, id, title, openalex_id, openalex_url, doi, year, venue, authors, cited_by, abstract, pdf_url, meta_fresh, item_type, extra_fields
       )
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb)
        ON CONFLICT (orcid, id) DO UPDATE SET
          title=EXCLUDED.title,
          openalex_id=EXCLUDED.openalex_id,
@@ -4948,10 +4992,12 @@ app.post("/api/library/import-pdf", async (req, res) => {
          cited_by=EXCLUDED.cited_by,
          abstract=EXCLUDED.abstract,
          meta_fresh=EXCLUDED.meta_fresh,
-         item_type=COALESCE(EXCLUDED.item_type, library_items.item_type)`,
+         item_type=COALESCE(EXCLUDED.item_type, library_items.item_type),
+         extra_fields=${MERGE_EXTRA_SQL("EXCLUDED.extra_fields", "library_items.extra_fields")}`,
       [
         sess.orcid, item.id, item.title, item.openalex_id, item.openalex_url, item.doi,
-        item.year, item.venue, item.authors, item.cited_by, item.abstract, item.pdf_url, item.meta_fresh, item.item_type || null
+        item.year, item.venue, item.authors, item.cited_by, item.abstract, item.pdf_url, item.meta_fresh, item.item_type || null,
+        item.extra_fields ? JSON.stringify(item.extra_fields) : null
       ]
     );
 
@@ -7411,6 +7457,7 @@ app.get("/api/library/full", async (req, res) => {
         li.extra_fields,
         li.read_status,
         COALESCE(li.meta_fresh, FALSE) AS meta_fresh,
+        li.meta_checked_at,
         (SELECT count(*)::int FROM library_attachments la WHERE la.orcid = $1 AND la.paper_id = li.id) AS attachment_count,
         COALESCE(ARRAY_AGG(ci.collection_id) FILTER (WHERE ci.collection_id IS NOT NULL), '{}') AS collection_ids
       FROM library_items li
@@ -7421,7 +7468,7 @@ app.get("/api/library/full", async (req, res) => {
         li.id, li.title, li.openalex_id, li.openalex_url, li.doi, li.year,
         li.venue, li.authors, li.cited_by, li.abstract, li.pdf_url, li.local_pdf_path, li.zotero_key,
         li.zotero_version, li.last_synced_at, li.tags, li.notes_raw, li.collection_ids_zotero,
-        li.deleted_at, li.item_type, li.extra_fields, li.read_status, li.meta_fresh
+        li.deleted_at, li.item_type, li.extra_fields, li.read_status, li.meta_fresh, li.meta_checked_at
       ORDER BY li.title;
       `,
       [sess.orcid]
@@ -7464,6 +7511,70 @@ app.post("/api/items/:id/refresh", async (req, res) => {
     res.json({ item: upd.rows[0] });
   } catch (e) {
     res.status(500).json({ error: String(e.message || e) });
+  }
+});
+
+// Fill in a library item's missing details (volume, issue, pages, ISSN,
+// publisher, journal, year, type) from OpenAlex, then Crossref for what
+// OpenAlex lacks. Never overwrites anything the item already has — edits the
+// user made stay. Items added before every add path saved these (PDF import,
+// Retrieve metadata, Zotero sync, MCP) are completed the first time they're
+// opened. The client asks at most once a month per item (meta_checked_at).
+app.post("/api/items/:id/fill-missing", async (req, res) => {
+  const sess = await requireAuth(req, res); if (!sess) return;
+  const id = String(req.params.id);
+  try {
+    const { rows } = await pool.query(
+      `SELECT doi, openalex_id, item_type, venue, year, extra_fields FROM library_items WHERE orcid=$1 AND id=$2`,
+      [sess.orcid, id]
+    );
+    if (!rows.length) return res.status(404).json({ error: "Library item not found" });
+    const it = rows[0];
+    const doi = normalizeDoi(it.doi || "");
+    const oaId = normalizeOpenAlexId(it.openalex_id || "") || (/^W\d+$/i.test(id) ? id : "");
+    const have = it.extra_fields && typeof it.extra_fields === "object" ? it.extra_fields : {};
+    const found = {};
+    let itemType = null, venue = null, year = null;
+    if (oaId || doi) {
+      try {
+        const qs = new URLSearchParams();
+        if (OPENALEX_API_KEY) qs.set("api_key", OPENALEX_API_KEY);
+        qs.set("mailto", OPENALEX_MAILTO);
+        const work = await fetchJSONTimeout(`${OPENALEX}/works/${encodeURIComponent(oaId || `doi:${doi}`)}?${qs}`, {}, OPENALEX_TIMEOUT_MS);
+        itemType = oaItemType(work);
+        Object.assign(found, oaExtraFields(work, it.item_type || itemType) || {});
+        venue = work?.primary_location?.source?.display_name || null;
+        year = work.publication_year ?? null;
+      } catch { /* OpenAlex down or unknown work: Crossref below may still help */ }
+      const missing = (k) => !String(have[k] ?? "").trim() && !found[k];
+      if (doi && (missing("volume") || missing("pages") || missing("issue") || !(it.venue || venue))) {
+        const c = await crossrefCsl(doi).catch(() => null);
+        if (c) {
+          if (c.volume && !found.volume) found.volume = String(c.volume);
+          if (c.issue && !found.issue) found.issue = String(c.issue);
+          if (c.page && !found.pages) found.pages = String(c.page).replace(/\s*[-–—]+\s*/, "–");
+          const issn = Array.isArray(c.ISSN) ? c.ISSN[0] : c.ISSN;
+          if (issn && !found.issn) found.issn = issn;
+          if (!venue && c["container-title"]) venue = Array.isArray(c["container-title"]) ? c["container-title"][0] : c["container-title"];
+          if (!year && c.issued?.["date-parts"]?.[0]?.[0]) year = Number(c.issued["date-parts"][0][0]) || null;
+        }
+      }
+    }
+    const { rows: upd } = await pool.query(
+      `UPDATE library_items SET
+         extra_fields=${MERGE_EXTRA_SQL("$3")},
+         item_type=COALESCE(item_type, $4),
+         venue=COALESCE(NULLIF(venue, ''), $5),
+         year=COALESCE(year, $6),
+         meta_checked_at=now()
+       WHERE orcid=$1 AND id=$2
+       RETURNING item_type, extra_fields, venue, year, meta_checked_at`,
+      [sess.orcid, id, Object.keys(found).length ? JSON.stringify(found) : null, itemType, venue, year]
+    );
+    res.json({ item: upd[0] });
+  } catch (e) {
+    console.error("POST /api/items/:id/fill-missing failed:", e);
+    res.status(500).json({ error: "Could not look up the details" });
   }
 });
 

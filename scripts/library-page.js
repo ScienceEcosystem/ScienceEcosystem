@@ -1558,6 +1558,37 @@
     return true;
   }
 
+  // Volume / issue / pages / journal missing (items added by PDF import,
+  // Retrieve metadata, Zotero or MCP before those saved them): look them up
+  // in the background and show them when they arrive. The server only fills
+  // empty fields; at most once a month per item; never after the user saved
+  // the Info form by hand (server sets meta_checked_at far ahead).
+  const FILLABLE_TYPES = new Set(["journal-article","review","letter","editorial","book-chapter","conference-paper"]);
+  const VOLUME_TYPES = new Set(["journal-article","review","letter","editorial"]);
+  const _filling = new Set();
+  function fillMissingDetails(item){
+    if(!item || (!item.doi && !item.openalex_id && !/^W\d+$/i.test(String(item.id)))) return;
+    const t = item.item_type || "journal-article";
+    if(!FILLABLE_TYPES.has(t)) return;
+    const ef = getExtraFields(item);
+    if(ef.pages && (ef.volume || !VOLUME_TYPES.has(t)) && item.venue) return;
+    const checked = item.meta_checked_at ? Date.parse(item.meta_checked_at) : 0;
+    if(checked && Date.now() - checked < 30*864e5) return;
+    if(_filling.has(item.id)) return;
+    _filling.add(item.id);
+    item.meta_checked_at = new Date().toISOString();
+    const snap = () => JSON.stringify([item.item_type, item.venue, item.year, getExtraFields(item)]);
+    const before = snap();
+    api(`/api/items/${encodeURIComponent(item.id)}/fill-missing`, { method:"POST" }).then(r => {
+      if(!r || !r.item) return;
+      Object.assign(item, r.item);
+      if(snap() === before) return;
+      // Re-render only if this item is still open and its Info isn't being edited
+      const editing = $("#metaEdit") && $("#metaEdit").style.display !== "none";
+      if(String(currentSelection) === String(item.id) && !editing) renderInspector(item.id);
+    }).catch(()=>{}).finally(() => { _filling.delete(item.id); });
+  }
+
   async function renderInspector(id){
     const host=$("#inspectorBody");
     const item=items.find(x=>String(x.id)===String(id));
@@ -1568,6 +1599,7 @@
     if(!item.meta_fresh){
       try{ const ref=await api(`/api/items/${encodeURIComponent(id)}/refresh`,{method:"POST"}); Object.assign(item, ref.item); }catch{}
     }
+    fillMissingDetails(item);
 
     const chip=(href,label,cls="badge")=>href?`<a class="${cls}" href="${href}" target="_blank" rel="noopener">${label}</a>`:"";
     const doiUrl = item.doi ? (`https://doi.org/${item.doi.replace(/^doi:/i,"")}`) : null;

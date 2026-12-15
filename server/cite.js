@@ -219,7 +219,7 @@ export function sanitizeCsl(raw) {
   return it;
 }
 
-async function crossrefCsl(doi) {
+export async function crossrefCsl(doi) {
   const key = normalizeDoi(doi).toLowerCase();
   if (!key) return null;
   const cached = CROSSREF_CACHE.get(key);
@@ -247,15 +247,38 @@ async function crossrefCsl(doi) {
   return value;
 }
 
-// specs: [{ csl, doi?, prefer?: "crossref" | "given" }]
+// Keys "fill" may add from Crossref — bibliographic details only; the
+// title, authors, year and type stay exactly as the user has them.
+const FILL_KEYS = ["volume", "issue", "page", "ISSN", "ISBN", "container-title"];
+const FILL_TYPES = new Set(["article-journal", "chapter", "paper-conference"]);
+function needsFill(csl) {
+  return !!csl && FILL_TYPES.has(csl.type) && (!csl.volume || !csl.page || !csl["container-title"]);
+}
+function fillMissing(given, ref) {
+  if (!ref) return given;
+  const out = { ...given };
+  for (const k of FILL_KEYS) {
+    const empty = out[k] == null || String(out[k]).trim() === "";
+    if (empty && ref[k] != null && String(ref[k]).trim() !== "") out[k] = ref[k];
+  }
+  return out;
+}
+
+// specs: [{ csl, doi?, prefer?: "crossref" | "given" | "fill" }]
+//   crossref — Crossref's record replaces the given CSL (paper pages, search)
+//   given    — the given CSL as is
+//   fill     — the given CSL, with missing volume/issue/pages/ISSN/journal
+//              taken from Crossref (library items: the user's own metadata
+//              wins, but an export is never short of details Crossref has)
 export async function resolveItems(specs) {
   let lookups = 0;
   const jobs = specs.map((spec) => {
     const given = sanitizeCsl(spec && spec.csl);
     const doi = normalizeDoi((spec && spec.doi) || (given && given.DOI));
-    if (spec && spec.prefer === "crossref" && doi && lookups < MAX_CROSSREF_LOOKUPS) {
+    const prefer = spec && spec.prefer;
+    if (doi && lookups < MAX_CROSSREF_LOOKUPS && (prefer === "crossref" || (prefer === "fill" && needsFill(given)))) {
       lookups++;
-      return { given, doi };
+      return { given, doi, fill: prefer === "fill" };
     }
     return { given };
   });
@@ -266,7 +289,8 @@ export async function resolveItems(specs) {
     while (next < jobs.length) {
       const i = next++;
       const job = jobs[i];
-      out[i] = (job.doi && await crossrefCsl(job.doi)) || job.given;
+      if (job.fill) out[i] = fillMissing(job.given, await crossrefCsl(job.doi));
+      else out[i] = (job.doi && await crossrefCsl(job.doi)) || job.given;
     }
   }
   await Promise.all(Array.from({ length: Math.min(6, jobs.length) }, worker));

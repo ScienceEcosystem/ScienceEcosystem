@@ -12,6 +12,40 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Library items missing volume/pages → incomplete BibTeX (2026-12-15)
+      — user: Chester & Robson 2013 exported without volume = {166} and
+      pages = {64--75}, "why does the library not find this info". The
+      library cites the item's own stored metadata (cite.js fromLibrary,
+      prefer "given"), and four add paths never stored volume/issue/
+      pages/ISSN/publisher (extra_fields) while marking the item
+      meta_fresh, so nothing ever looked them up again: Add PDF import,
+      Retrieve metadata from PDF, Zotero sync (ignored Zotero's own
+      volume/issue/pages/ISSN/itemType) and the MCP add tool. Only
+      quick-add by DOI and the first-open refresh saved them.
+      NOW (server/index.js): libraryFieldsFromWork() carries
+      extra_fields; import-PDF, retrieve-metadata, MCP add and Zotero
+      sync (zoteroExtraFields + ZOTERO_ITEM_TYPES) save them. Merging
+      uses MERGE_EXTRA_SQL: new keys are added, a key the item already
+      has with a value stays (user edits win). Existing items: new POST
+      /api/items/:id/fill-missing (OpenAlex by id/DOI, then Crossref for
+      what's still missing) fills ONLY empty fields + null type/venue/
+      year; new column meta_checked_at. Library Info calls it in the
+      background on open (article/chapter/conference types with a DOI
+      or OpenAlex id, volume/pages/journal missing, not checked in 30
+      days) and re-renders when something arrived (not while the edit
+      form is open). Saving the Info form by hand sets meta_checked_at
+      to 9999-12-31 → never looked up again (a cleared field isn't
+      re-added). Cite: library items with a DOI now go as prefer
+      "fill" (server/cite.js) — the user's metadata is cited, missing
+      volume/issue/page/ISSN/ISBN/journal come from Crossref, so exports
+      are complete even for items never opened.
+      Verified with a disposable dev-branch user: item like the user's →
+      Info shows Volume 166, Pages 64–75, ISSN, Elsevier; BibTeX has
+      volume = {166}, pages = {64--75}; user-typed volume 999 kept;
+      hand-edited item not looked up but its BibTeX still gets Crossref's
+      volume/pages; Add PDF + Retrieve metadata on the real PDF stores
+      them; Zotero mapping unit-tested. service worker → se-v31.
+
 - [x] Citations in one group couldn't be opened separately (2026-12-15)
       — user screenshot (Chester & Robson 2013, p. 71): clicking
       "Markwell and Fellows, 2008" inside "(Gledhill et al., 2008;

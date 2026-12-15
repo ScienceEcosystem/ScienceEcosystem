@@ -180,7 +180,9 @@
     } else if (type !== "book" && type !== "report") {
       csl["container-title"] = venue || undefined;
     }
-    return { csl: clean(csl), prefer: "given" };
+    // "fill": the user's own metadata is what gets cited, but details it's
+    // missing (volume, issue, pages, ISSN, journal) come from Crossref.
+    return csl.DOI ? { csl: clean(csl), doi: csl.DOI, prefer: "fill" } : { csl: clean(csl), prefer: "given" };
   }
 
   // ---------- BibTeX / RIS (from the same CSL-JSON the styles use) ----------
