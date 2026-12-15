@@ -12,6 +12,17 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] "Remove PDF" never removed anything (2026-12-15) — user: after the
+      fix above it said "PDF removed" but the item still offered Remove and
+      no Attach. Reproduced locally with a disposable dev-branch user
+      (attach → remove → reload): DELETE /api/library/pdf answered 204 with
+      no body — it never reached the PDF handler. app.delete("/api/library/
+      :id") is registered first and took "pdf" as an item id (delete item
+      "pdf" → nothing; 204 → the page showed success). Broken since that
+      route existed. The :id route now passes id "pdf" on (next()). Checked:
+      remove → "Attach PDF", stays after reload; no other /api/library/<word>
+      route clashes with the :id routes (PATCH has none).
+
 - [x] Table OCR fallback + stuck "Remove PDF" + data tools moved
       (2026-12-15) — three user reports:
       1) Fisheries Research 2025 Table 1 (MANOVA, Excel-style green/red

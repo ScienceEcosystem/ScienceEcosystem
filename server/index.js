@@ -4589,7 +4589,11 @@ app.delete("/api/library/attachments/:id", async (req, res) => {
   res.json({ ok: true });
 });
 
-app.delete("/api/library/:id", async (req, res) => {
+app.delete("/api/library/:id", async (req, res, next) => {
+  // DELETE /api/library/pdf (remove an item's PDF) is registered further down:
+  // without this it landed here as "delete the item with id 'pdf'" — nothing
+  // was removed, yet the page was told it worked (the stuck "Remove PDF").
+  if (req.params.id === "pdf") return next();
   const sess = await getSession(req);
   if (!sess) return res.status(401).json({ error: "Not signed in" });
   await libraryDel(sess.orcid, String(req.params.id));
