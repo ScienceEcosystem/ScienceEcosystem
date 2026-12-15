@@ -1889,6 +1889,69 @@ function parseAuthorYearRefs(refText) {
   return out;
 }
 
+// "First Last, First Last, and First Last. 2018. Title. In Venue…" (ACL,
+// many CS venues). Each entry has ". YEAR. " right after its authors, so
+// the author list is read BACKWARDS from there, name by name, until a word
+// that can't be part of a name — the end of the previous entry ("pages
+// 1638–1649.", "In TAC . NIST.", a lowercase word, a number).
+const _NAME_PARTICLES = new Set(['van', 'von', 'der', 'den', 'de', 'del', 'della', 'da', 'dos', 'du', 'le', 'la', 'ter', 'el', 'bin', 'al']);
+function _isNameToken(tok) {
+  const t = tok.replace(/,$/, '');
+  if (!t) return false;
+  if (/^[A-ZÀ-Þ]\.(?:-?[A-ZÀ-Þ]\.)*$/.test(t)) return true;            // initials: "R." "M.-W."
+  if (/^[A-ZÀ-Þ]$/.test(t)) return true;                                // "Peter F Brown"
+  if (_NAME_PARTICLES.has(t)) return true;
+  return /^[A-ZÀ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'’\-]*[a-zà-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’\-]*$/.test(t) && !/[.:;()\d]/.test(t);
+}
+
+function parseFirstLastRefs(refText) {
+  const anchorRe = /\.\s((?:19|20)\d{2})[a-z]?\.\s/g;
+  const found = [];
+  let m, lastEnd = 0;
+  while ((m = anchorRe.exec(refText))) {
+    const base = Math.max(lastEnd, m.index - 500);
+    const before = refText.slice(base, m.index);
+    const wordPos = [];
+    const words = [];
+    for (const w of before.matchAll(/\S+/g)) { words.push(w[0]); wordPos.push(w.index); }
+    // Walk back over the author list.
+    const names = [];
+    let cur = [], k = words.length - 1;
+    for (; k >= 0; k--) {
+      const w = words[k];
+      if (w === 'and') { if (cur.length) { names.unshift(cur); cur = []; } continue; }
+      if (!_isNameToken(w)) break;
+      const endsName = /,$/.test(w);
+      if (endsName && cur.length) { names.unshift(cur); cur = []; }
+      cur.unshift(w.replace(/,$/, ''));
+      if (cur.length > 5) break;                       // no name is this long — not an author list
+    }
+    if (cur.length) names.unshift(cur);
+    // The first author can't have swallowed a title word: a name is 1–4 words
+    // ending in a real surname (not an initial or particle).
+    const valid = names.length && names.every(n => n.length <= 4 && /[a-zà-ÿ]/.test(n[n.length - 1]) && !_NAME_PARTICLES.has(n[n.length - 1]));
+    if (!valid) continue;
+    const start = base + (wordPos[k + 1] ?? 0);   // first word of the first author
+    found.push({ start, yearEnd: m.index + m[0].length, year: m[1], authors: names.map(n => n.join(' ')) });
+    lastEnd = m.index + m[0].length;
+  }
+  return found.map((f, i) => {
+    const entry = refText.slice(f.start, i + 1 < found.length ? found[i + 1].start : Math.min(refText.length, f.yearEnd + 400)).trim();
+    const after = refText.slice(f.yearEnd, i + 1 < found.length ? found[i + 1].start : f.yearEnd + 400);
+    const title = (after.match(/^(.{10,300}?[.?!])\s/) || [null, after.slice(0, 160)])[1];
+    const doiMatch = entry.match(/10\.\d{4,9}\/[^\s,;]+/);
+    return {
+      number: i + 1,
+      title: (title || '').trim(),
+      authors: f.authors,
+      year: f.year,
+      doi: doiMatch ? doiMatch[0].replace(/[.,)]+$/, '') : null,
+      raw: entry.slice(0, 500),
+      source: 'text_layer',
+    };
+  });
+}
+
 function extractRefsFromTextLayer() {
   const textBlocks = [];
   document.querySelectorAll('.pdf-page-wrap').forEach(wrap => {
@@ -1908,8 +1971,11 @@ function extractRefsFromTextLayer() {
     ? fullText.slice(refStart)
     : fullText.slice(-Math.min(fullText.length, 6000));
 
-  // Author–year list (common in ecology, social sciences, theses)…
-  const authorYear = parseAuthorYearRefs(refText);
+  // Author–year list, "Surname, I." (ecology, social sciences, theses) or
+  // "First Last … 2018." (ACL / CS venues) — whichever reads more entries…
+  const ay1 = parseAuthorYearRefs(refText);
+  const ay2 = parseFirstLastRefs(refText);
+  const authorYear = ay2.length > ay1.length ? ay2 : ay1;
   // …or a numbered one: [1] Title… / 1. Title…
   const numbered = refText.match(/(?:\[\d{1,3}\]|\d{1,3}\.)[ \t]+.{20,200}/g) || [];
   if (authorYear.length >= 5 && authorYear.length >= numbered.length / 2) return authorYear;

@@ -55,9 +55,21 @@ BUGS / QUICK FIXES
       papers. Six other PDFs: PLOS/MDPI numbered [12], [15–18] still
       resolve; STOTEN 73/76, Fisheries Research 91/97, Frontiers 86/103
       local; 38-page MDPI (672 links) ready in 3.4 s; search tests still
-      pass. KNOWN GAP: reference lists in "First Last, First Last. 2018."
-      form (ACL/NeurIPS, e.g. BERT) aren't parsed by the fallback — those
-      citations resolve live only.
+      pass.
+      Follow-up same day (user: "make the backup read First Last style
+      reference lists too"): parseFirstLastRefs() reads "Alan Akbik,
+      Duncan Blythe, and Roland Vollgraf. 2018. Title. In Venue…" (ACL /
+      CS venues): anchors on ". YEAR. " and reads the author list
+      backwards name by name, stopping at the previous entry's end
+      (page numbers, "NIST.", lowercase words); names 1–4 words ending
+      in a real surname; particles (van, de…) allowed. The fallback takes
+      whichever author–year parser reads more entries. BERT: 54 refs
+      read (was 44 junk "numbered" lines), 118/129 in-text citations
+      resolve locally (was 0); Chester, FR, STOTEN, Frontiers, PLOS,
+      MDPI unchanged. Still unresolved anywhere: organisation/date
+      parentheticals ("UNESCO, 2020", "July, 2023") — live lookup only.
+      Not handled: lists with the year at the END ("J. Devlin, M. Chang.
+      BERT: …. In NAACL, 2019."). service worker → se-v30.
 
 - [x] PDF reader search highlighted whole lines, past the column
       (2026-12-15) — user screenshot: "invasive species" lit up the whole
