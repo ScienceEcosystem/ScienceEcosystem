@@ -1,4 +1,5 @@
 // server/index.js
+import vm from "vm";
 import express from "express";
 import fetch from "node-fetch";
 import cookieParser from "cookie-parser";
@@ -1548,57 +1549,84 @@ async function zoteroFetch(url, apiKey, options = {}, attempt = 0) {
   return res;
 }
 
+// Item types and fields, shared with the browser (scripts/item-schema.js —
+// Zotero's schema). Plain script setting globalThis.SE_ITEM_SCHEMA; run in
+// its own context so the server and the library page read one list.
+const ITEM_SCHEMA = (() => {
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "scripts", "item-schema.js"), "utf8"), ctx);
+  return ctx.SE_ITEM_SCHEMA;
+})();
+
 function zoteroItemToLibrary(item) {
   const data = item?.data || {};
   const doi = normalizeDoi(data.DOI || "");
-  const yearMatch = String(data.date || "").match(/\b(19|20)\d{2}\b/);
-  const creators = Array.isArray(data.creators) ? data.creators : [];
-  const authors = creators.map(c => {
-    if (c.name) return c.name;
-    return [c.firstName, c.lastName].filter(Boolean).join(" ").trim();
-  }).filter(Boolean).join(", ");
+  const type = ITEM_SCHEMA.FROM_ZOTERO[data.itemType] || null;
+  const t = ITEM_SCHEMA.TYPES[type] || ITEM_SCHEMA.TYPES["journal-article"];
+  const dateStr = String(data.date || data.dateDecided || data.dateEnacted || data.issueDate || "");
+  const yearMatch = dateStr.match(/\b(1[5-9]|20)\d{2}\b/);
   const url = String(data.url || "").trim();
   const isOpenAlexUrl = url.includes("openalex.org");
   const tags = Array.isArray(data.tags) ? data.tags.map(t => t?.tag).filter(Boolean) : [];
 
+  // Creators: the type's main role (author, presenter, inventor …) → authors;
+  // editors, translators, series editors, book authors, recipients,
+  // interviewers, contributors → their own fields, like Zotero's Info pane.
+  const creators = Array.isArray(data.creators) ? data.creators : [];
+  const nameOf = (c) => c.name || [c.firstName, c.lastName].filter(Boolean).join(" ").trim();
+  const roleByZotero = {};
+  for (const [k, r] of Object.entries(ITEM_SCHEMA.ROLES)) roleByZotero[r[1]] = k;
+  const main = [], roles = {};
+  for (const c of creators) {
+    const n = nameOf(c); if (!n) continue;
+    const ct = c.creatorType || "author";
+    const role = ct !== t.creator[1] ? roleByZotero[ct] : null;
+    if (role) (roles[role] = roles[role] || []).push(n);
+    else if (ct === t.creator[1] || ct === "author") main.push(n);
+  }
+  const authors = (main.length ? main : creators.map(nameOf).filter(Boolean)).join(", ");
+
+  const extra = zoteroExtraFields(data, type, t);
+  for (const [k, list] of Object.entries(roles)) extra[k] = list.join(", ");
+  const venueField = t.venue ? t.venue[1] : null;
+  const venue = (venueField && data[venueField]) || data.publicationTitle || data.bookTitle || data.proceedingsTitle
+    || data.websiteTitle || data.conferenceName || null;
+
   return {
     id: doi ? `doi:${doi}` : `zotero:${item.key}`,
-    title: data.title || data.shortTitle || "Untitled",
+    title: data.title || data.caseName || data.nameOfAct || data.subject || data.shortTitle || "Untitled",
     openalex_url: isOpenAlexUrl ? url : null,
     pdf_url: !isOpenAlexUrl && url ? url : null,
     doi: doi || null,
     year: yearMatch ? Number(yearMatch[0]) : null,
-    venue: data.publicationTitle || data.conferenceName || null,
+    venue: venue ? String(venue).trim() || null : null,
     authors: authors || null,
     abstract: data.abstractNote || null,
     tags,
     zotero_key: item.key,
     zotero_version: item.version || null,
     collection_ids_zotero: Array.isArray(data.collections) ? data.collections : [],
-    item_type: ZOTERO_ITEM_TYPES[data.itemType] || null,
-    extra_fields: zoteroExtraFields(data),
+    item_type: type,
+    extra_fields: Object.keys(extra).length ? extra : null,
   };
 }
 
-// Zotero item types → library item types (others are left unset).
-const ZOTERO_ITEM_TYPES = {
-  journalArticle: "journal-article", book: "book", bookSection: "book-chapter",
-  conferencePaper: "conference-paper", preprint: "preprint", thesis: "dissertation",
-  report: "report", dataset: "dataset", webpage: "webpage", letter: "letter",
-};
-// Zotero's own volume/issue/pages/ISSN/… → our extra_fields keys.
-function zoteroExtraFields(data) {
-  const pick = (v) => { const t = String(v ?? "").trim(); return t || null; };
-  const extra = {
-    volume: pick(data.volume), issue: pick(data.issue), pages: pick(data.pages),
-    issn: pick(data.ISSN), isbn: pick(data.ISBN), edition: pick(data.edition),
-    publisher: pick(data.publisher || data.university || data.institution),
-    conference: pick(data.conferenceName), repository: pick(data.repository),
-    institution: pick(data.itemType === "thesis" ? (data.university || data.publisher) : data.institution),
-  };
-  if (data.itemType === "webpage") extra.url = pick(data.url);
-  for (const k of Object.keys(extra)) if (!extra[k]) delete extra[k];
-  return Object.keys(extra).length ? extra : null;
+// Every Zotero field we have a place for → our extra_fields keys (the
+// type's own Zotero field names; Zotero gives an item only its type's fields).
+function zoteroExtraFields(data, type, t) {
+  const pick = (v) => { const s = String(v ?? "").trim(); return s || null; };
+  const extra = {};
+  const typeKeys = new Set(ITEM_SCHEMA.fieldsOf(type || "journal-article").map(f => f.key));
+  for (const [key, def] of Object.entries(ITEM_SCHEMA.FIELDS)) {
+    if (key === "date" && !typeKeys.has("date")) continue; // the year column covers it
+    for (const zf of def[1]) {
+      if (t.venue && zf === t.venue[1]) continue;         // that's the venue
+      if (zf === "url" && !pick(data.url)) continue;
+      const v = pick(data[zf]);
+      if (v) { extra[key] = key === "accessed" ? v.slice(0, 10) : v; break; }
+    }
+  }
+  return extra;
 }
 
 // SQL for "fill in extra_fields": keys from `incoming` are added, but a key
@@ -7514,6 +7542,50 @@ app.post("/api/items/:id/refresh", async (req, res) => {
   }
 });
 
+// Book details by ISBN, the way Zotero's "Add Item by Identifier" does it:
+// Library of Congress catalogue first (MODS over SRU: place, publisher,
+// edition, page count), then Open Library for what's still missing. Both
+// free, no key. Cached in memory 30 days (misses 1 day).
+const ISBN_CACHE = new Map();
+async function isbnBookDetails(isbnRaw) {
+  const isbn = String(isbnRaw || "").replace(/[^0-9Xx]/g, "");
+  if (isbn.length !== 10 && isbn.length !== 13) return null;
+  const hit = ISBN_CACHE.get(isbn);
+  if (hit && hit.exp > Date.now()) return hit.value;
+  const out = {};
+  const pagesFrom = (s) => { const m = String(s || "").match(/(\d{2,5})\s*(?:p\b|pages|pp)/i); return m ? m[1] : null; };
+  try {
+    const r = await fetch(`http://lx2.loc.gov:210/LCDB?operation=searchRetrieve&version=1.1&query=bath.isbn=${isbn}&maximumRecords=1&recordSchema=mods`,
+      { signal: AbortSignal.timeout(6000) });
+    if (r.ok) {
+      const x = await r.text();
+      const tag = (re) => { const m = x.match(re); return m ? m[1].replace(/&amp;/g, "&").replace(/\s*[:;,/]\s*$/, "").trim() : null; };
+      const place = tag(/<placeTerm type="text">([^<]+)</);
+      if (place && !/^\[?s\.\s?l\.?\]?$/i.test(place)) out.place = place.replace(/^\[|\]$/g, "");
+      const pub = tag(/<publisher>([^<]+)</); if (pub) out.publisher = pub;
+      const ed = tag(/<edition>([^<]+)</); if (ed) out.edition = ed;
+      const pg = pagesFrom(tag(/<extent>([^<]+)</)); if (pg) out.num_pages = pg;
+    }
+  } catch { /* LoC down or slow */ }
+  if (!out.place || !out.num_pages || !out.publisher) {
+    try {
+      const r = await fetch(`https://openlibrary.org/isbn/${isbn}.json`, { signal: AbortSignal.timeout(6000), headers: { "User-Agent": "ScienceEcosystem (library metadata)" } });
+      if (r.ok) {
+        const d = await r.json();
+        if (!out.place && Array.isArray(d.publish_places) && d.publish_places[0]) out.place = String(d.publish_places[0]);
+        if (!out.publisher && Array.isArray(d.publishers) && d.publishers[0]) out.publisher = String(d.publishers[0]);
+        if (!out.num_pages && d.number_of_pages) out.num_pages = String(d.number_of_pages);
+        if (!out.edition && d.edition_name) out.edition = String(d.edition_name).replace(/\.$/, "");
+        if (Array.isArray(d.series) && d.series[0]) out.series = String(d.series[0]);
+      }
+    } catch { /* Open Library down */ }
+  }
+  const value = Object.keys(out).length ? out : null;
+  ISBN_CACHE.set(isbn, { value, exp: Date.now() + (value ? 30 : 1) * 864e5 });
+  if (ISBN_CACHE.size > 5000) ISBN_CACHE.delete(ISBN_CACHE.keys().next().value);
+  return value;
+}
+
 // Fill in a library item's missing details (volume, issue, pages, ISSN,
 // publisher, journal, year, type) from OpenAlex, then Crossref for what
 // OpenAlex lacks. Never overwrites anything the item already has — edits the
@@ -7547,17 +7619,47 @@ app.post("/api/items/:id/fill-missing", async (req, res) => {
         year = work.publication_year ?? null;
       } catch { /* OpenAlex down or unknown work: Crossref below may still help */ }
       const missing = (k) => !String(have[k] ?? "").trim() && !found[k];
-      if (doi && (missing("volume") || missing("pages") || missing("issue") || !(it.venue || venue))) {
+      const t = it.item_type || itemType || "journal-article";
+      const bookish = /^(book|book-chapter|conference-paper|encyclopedia-article|dictionary-entry)$/.test(t);
+      const want = bookish
+        ? (t === "book" ? ["publisher", "place", "isbn"] : ["pages", "publisher", "place", "isbn"])
+        : ["volume", "pages", "issue"];
+      if (doi && (want.some(missing) || (t !== "book" && !(it.venue || venue)))) {
         const c = await crossrefCsl(doi).catch(() => null);
+        if (c && bookish) {
+          if (c.publisher && !found.publisher) found.publisher = String(c.publisher);
+          if (c["publisher-place"] && !found.place) found.place = String(c["publisher-place"]);
+          const isbn = Array.isArray(c.ISBN) ? c.ISBN[0] : c.ISBN;
+          if (isbn && !found.isbn) found.isbn = isbn;
+          if (c.edition && !found.edition) found.edition = String(c.edition);
+          if (c["collection-title"] && !found.series) found.series = String(c["collection-title"]);
+          // Crossref's book records put the book series in container-title
+          if (t === "book" && c["container-title"] && !found.series) found.series = String(c["container-title"]);
+          if (Array.isArray(c.editor) && c.editor.length && !found.editors) {
+            found.editors = c.editor.map(n => n.literal || [n.given, n.family].filter(Boolean).join(" ")).filter(Boolean).join(", ");
+          }
+        }
         if (c) {
           if (c.volume && !found.volume) found.volume = String(c.volume);
           if (c.issue && !found.issue) found.issue = String(c.issue);
           if (c.page && !found.pages) found.pages = String(c.page).replace(/\s*[-–—]+\s*/, "–");
           const issn = Array.isArray(c.ISSN) ? c.ISSN[0] : c.ISSN;
           if (issn && !found.issn) found.issn = issn;
-          if (!venue && c["container-title"]) venue = Array.isArray(c["container-title"]) ? c["container-title"][0] : c["container-title"];
+          if (!venue && c["container-title"] && t !== "book") venue = Array.isArray(c["container-title"]) ? c["container-title"][0] : c["container-title"];
           if (!year && c.issued?.["date-parts"]?.[0]?.[0]) year = Number(c.issued["date-parts"][0][0]) || null;
         }
+      }
+    }
+    // Books and chapters: place, publisher, edition, # of pages from the ISBN
+    const tt = it.item_type || itemType || "";
+    const isbn = String(have.isbn || found.isbn || "").split(/[\s,;]+/)[0];
+    const emptyIn = (k) => !String(have[k] ?? "").trim() && !found[k];
+    if (isbn && /^(book|book-chapter|encyclopedia-article|dictionary-entry)$/.test(tt)
+        && ["place", "publisher", tt === "book" ? "num_pages" : "place"].some(emptyIn)) {
+      const b = await isbnBookDetails(isbn);
+      if (b) for (const [k, v] of Object.entries(b)) {
+        if (k === "num_pages" && tt !== "book") continue;   // a chapter has its own pages
+        if (emptyIn(k)) found[k] = v;
       }
     }
     const { rows: upd } = await pool.query(
@@ -7569,7 +7671,9 @@ app.post("/api/items/:id/fill-missing", async (req, res) => {
          meta_checked_at=now()
        WHERE orcid=$1 AND id=$2
        RETURNING item_type, extra_fields, venue, year, meta_checked_at`,
-      [sess.orcid, id, Object.keys(found).length ? JSON.stringify(found) : null, itemType, venue, year]
+      [sess.orcid, id, Object.keys(found).length ? JSON.stringify(found) : null, itemType,
+       // types without a container (book, thesis, report…): OpenAlex's "source" is a series or repository
+       ITEM_SCHEMA.TYPES[tt || "journal-article"]?.venue ? venue : null, year]
     );
     res.json({ item: upd[0] });
   } catch (e) {

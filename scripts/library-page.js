@@ -25,7 +25,7 @@
   const _T_NOTE=`<svg width="11" height="13" viewBox="0 0 11 13" fill="none" style="display:block;margin:auto"><path d="M.5 1.5a1 1 0 0 1 1-1h6l3 3v8a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-10z" stroke="#c2861a"/><path d="M7.5.7V4h3.3" stroke="#c2861a"/></svg>`;
   // Paperclip — standalone file items' type icon, and the "has attached files" marker in the table
   const _T_FILE=`<svg width="12" height="13" viewBox="0 0 12 13" fill="none" style="display:block;margin:auto"><path d="M10 6.2 6.1 10.1a2.6 2.6 0 0 1-3.7-3.7l4.4-4.4a1.7 1.7 0 0 1 2.5 2.5L4.9 8.9a.8.8 0 0 1-1.2-1.2L7.6 3.8" stroke="#7b8ea0" stroke-linecap="round"/></svg>`;
-  const TYPE_ICON_MAP={'journal-article':_T_DOC,'review':_T_DOC,'letter':_T_DOC,'editorial':_T_DOC,'other':_T_DOC,'book':_T_BOOK,'book-chapter':_T_BOOK,'conference-paper':_T_CONF,'preprint':_T_PRE,'dissertation':_T_DISS,'dataset':_T_DATA,'report':_T_DOC,'note':_T_NOTE,'webpage':_T_DOC,'file':_T_FILE};
+  const TYPE_ICON_MAP={'journal-article':_T_DOC,'review':_T_DOC,'letter':_T_DOC,'editorial':_T_DOC,'other':_T_DOC,'book':_T_BOOK,'book-chapter':_T_BOOK,'conference-paper':_T_CONF,'preprint':_T_PRE,'dissertation':_T_DISS,'dataset':_T_DATA,'report':_T_DOC,'note':_T_NOTE,'webpage':_T_DOC,'file':_T_FILE,'encyclopedia-article':_T_BOOK,'dictionary-entry':_T_BOOK,'presentation':_T_CONF};
   function typeIcon(t){ return TYPE_ICON_MAP[t]||_T_DOC; }
 
   // Small PDF badge SVG
@@ -128,38 +128,30 @@
     };
   }
 
-  // ---- Item type config ----
-  const ITEM_TYPES = {
-    "journal-article": { label: "Journal Article", fields: ["volume","issue","pages","issn"] },
-    "review":          { label: "Review",           fields: ["volume","issue","pages","issn"] },
-    "book":            { label: "Book",             fields: ["publisher","isbn","edition"] },
-    "book-chapter":    { label: "Book Chapter",     fields: ["publisher","isbn","pages"] },
-    "conference-paper":{ label: "Conference Paper", fields: ["conference","pages"] },
-    "preprint":        { label: "Preprint",         fields: ["repository","arxiv_id"] },
-    "dataset":         { label: "Dataset",          fields: ["publisher","repository"] },
-    "dissertation":    { label: "Dissertation",     fields: ["institution"] },
-    "report":          { label: "Report",           fields: ["publisher"] },
-    "letter":          { label: "Letter",           fields: ["volume","issue","pages"] },
-    "editorial":       { label: "Editorial",        fields: ["volume","issue","pages"] },
-    "other":           { label: "Other",            fields: [] },
-    "note":            { label: "Note",              fields: [] },
-    "webpage":         { label: "Web Page",          fields: ["url","accessed"] },
-    "file":            { label: "File",              fields: [] },
-  };
+  // ---- Item types and fields: Zotero's schema (scripts/item-schema.js) ----
+  const SCHEMA = globalThis.SE_ITEM_SCHEMA;
+  const ITEM_TYPES = {};
+  Object.entries(SCHEMA.TYPES).forEach(([k, t]) => { ITEM_TYPES[k] = { label: t.label }; });
   // Standalone notes and files have nothing to cite — kept out of citation/bibliography exports
   const NON_CITABLE_TYPES = new Set(["note","file"]);
-  const EXTRA_LABELS = {
-    volume:"Volume", issue:"Issue", pages:"Pages", issn:"ISSN",
-    publisher:"Publisher", isbn:"ISBN", edition:"Edition",
-    conference:"Conference", repository:"Repository",
-    arxiv_id:"arXiv ID", institution:"Institution",
-    url:"URL", accessed:"Accessed",
-  };
 
-  // item.venue holds the journal for articles, but the containing book for a
-  // chapter (same as OpenAlex imports, where a chapter's source is the book)
+  // item.venue is the type's container: Publication for articles, Book Title
+  // for a chapter, Proceedings Title, Website Title … (null: the type has none)
   function venueLabel(type) {
-    return type === "book-chapter" ? "Book title" : "Journal";
+    const t = SCHEMA.TYPES[type] || SCHEMA.TYPES["journal-article"];
+    return t.venue ? t.venue[0] : null;
+  }
+  function creatorLabel(type) {
+    const t = SCHEMA.TYPES[type] || SCHEMA.TYPES["journal-article"];
+    return t.creator[0];
+  }
+  // Item type menu: Zotero's common types first, then the rest A–Z
+  function itemTypeOptions(selected) {
+    const opt = ([k, t]) => `<option value="${k}"${k===selected?" selected":""}>${esc(t.label)}</option>`;
+    const all = Object.entries(SCHEMA.TYPES);
+    const common = all.filter(([, t]) => t.common);
+    const more = all.filter(([, t]) => !t.common).sort((a, b) => a[1].label.localeCompare(b[1].label));
+    return `<optgroup label="Common">${common.map(opt).join("")}</optgroup><optgroup label="More types">${more.map(opt).join("")}</optgroup>`;
   }
 
   function getItemType(item) {
@@ -1563,15 +1555,23 @@
   // in the background and show them when they arrive. The server only fills
   // empty fields; at most once a month per item; never after the user saved
   // the Info form by hand (server sets meta_checked_at far ahead).
-  const FILLABLE_TYPES = new Set(["journal-article","review","letter","editorial","book-chapter","conference-paper"]);
+  const FILLABLE_TYPES = new Set(["journal-article","review","letter","editorial","book","book-chapter","conference-paper","encyclopedia-article","dictionary-entry"]);
   const VOLUME_TYPES = new Set(["journal-article","review","letter","editorial"]);
+  // what counts as "complete" per type (Zotero's key fields for it)
+  function hasKeyDetails(t, ef, item){
+    if (t === "book") return !!(ef.publisher && ef.place && ef.isbn);
+    if (VOLUME_TYPES.has(t)) return !!(ef.pages && ef.volume && item.venue);
+    return !!(ef.pages && ef.publisher && ef.place && item.venue);
+  }
   const _filling = new Set();
   function fillMissingDetails(item){
-    if(!item || (!item.doi && !item.openalex_id && !/^W\d+$/i.test(String(item.id)))) return;
+    if(!item) return;
     const t = item.item_type || "journal-article";
     if(!FILLABLE_TYPES.has(t)) return;
     const ef = getExtraFields(item);
-    if(ef.pages && (ef.volume || !VOLUME_TYPES.has(t)) && item.venue) return;
+    // a DOI / OpenAlex id, or for books an ISBN (library catalogue lookup)
+    if(!item.doi && !item.openalex_id && !/^W\d+$/i.test(String(item.id)) && !(ef.isbn && t !== "journal-article")) return;
+    if(hasKeyDetails(t, ef, item)) return;
     const checked = item.meta_checked_at ? Date.parse(item.meta_checked_at) : 0;
     if(checked && Date.now() - checked < 30*864e5) return;
     if(_filling.has(item.id)) return;
@@ -1621,6 +1621,21 @@
     const fgRow=(label,value,html=false)=>value
       ? `<span class="fg-label">${label}</span><span class="fg-value">${html?value:esc(String(value))}</span>`
       : "";
+    // tail=false: the type's own fields + any stored field this type doesn't
+    // have (kept from an import or an earlier type, so nothing is hidden);
+    // tail=true: Zotero's fields every type has (Short Title … Extra)
+    function viewFieldRows(type, ef, tail){
+      const own = SCHEMA.fieldsOf(type);
+      const rows = own.filter(f => !!f.tail === tail).map(f => fgRow(esc(f.label), ef[f.key]||""));
+      if (!tail) {
+        const known = new Set(own.map(f => f.key).concat(Object.keys(SCHEMA.ROLES)));
+        Object.keys(ef).filter(k => !known.has(k) && String(ef[k]??"").trim()).forEach(k => {
+          const lab = SCHEMA.FIELDS[k] ? SCHEMA.FIELDS[k][0] : (SCHEMA.ROLES[k] ? SCHEMA.ROLES[k][0] : k);
+          rows.push(fgRow(esc(lab), ef[k]));
+        });
+      }
+      return rows.join("");
+    }
     const doiDisplay = item.doi
       ? `<a href="${doiUrl}" target="_blank" rel="noopener">${esc(item.doi)}</a>` : "";
 
@@ -1651,17 +1666,13 @@
         <div id="metaView">
           <div class="field-grid">
             ${fgRow("Item Type", typeInfo.label)}
-            ${fgRow("Author", item.authors||"—")}
+            ${fgRow(creatorLabel(itemType), item.authors||"—")}
+            ${SCHEMA.TYPES[itemType].roles.map(r=>fgRow(SCHEMA.ROLES[r][0], extraFields[r]||"")).join("")}
             ${fgRow("Year", item.year??"")}
-            ${fgRow(venueLabel(itemType), item.venue||"")}
-            ${fgRow("Volume", extraFields.volume||"")}
-            ${fgRow("Issue", extraFields.issue||"")}
-            ${fgRow("Pages", extraFields.pages||"")}
-            ${fgRow("Publisher", extraFields.publisher||"")}
-            ${fgRow("Conference", extraFields.conference||"")}
-            ${fgRow("Institution", extraFields.institution||"")}
-            ${fgRow("arXiv", extraFields.arxiv_id||"")}
+            ${fgRow(venueLabel(itemType) || "Published in", item.venue||"")}
+            ${viewFieldRows(itemType, extraFields, false)}
             ${fgRow("DOI", doiDisplay, true)}
+            ${viewFieldRows(itemType, extraFields, true)}
           </div>
 
           <!-- Links -->
@@ -1707,21 +1718,19 @@
           <div class="field-grid">
             <span class="fg-label">Item Type</span>
             <span class="fg-value">
-              <select id="editItemType" class="input">
-                ${Object.entries(ITEM_TYPES).map(([k,v])=>`<option value="${k}"${k===itemType?" selected":""}>${v.label}</option>`).join("")}
-              </select>
+              <select id="editItemType" class="input">${itemTypeOptions(itemType)}</select>
             </span>
             <span class="fg-label">Title</span>
             <span class="fg-value"><input id="editTitle" class="input" value="${esc(item.title||"")}"></span>
-            <span class="fg-label">Authors</span>
+            <span class="fg-label" id="editCreatorLabel">${esc(creatorLabel(itemType))}s</span>
             <span class="fg-value"><input id="editAuthors" class="input" value="${esc(item.authors||"")}" placeholder="First Last, First Last"></span>
+            <div id="rolesWrap" style="display:contents;"></div>
             <span class="fg-label">Year</span>
             <span class="fg-value"><input id="editYear" class="input" type="number" value="${esc(String(item.year||""))}" min="1000" max="2099" style="width:80px;"></span>
-            <span class="fg-label" id="editVenueLabel">${venueLabel(itemType)}</span>
-            <span class="fg-value"><input id="editVenue" class="input" value="${esc(item.venue||"")}"></span>
             <div id="extraFieldsWrap" style="display:contents;"></div>
             <span class="fg-label">DOI</span>
             <span class="fg-value"><input id="editDoi" class="input" value="${esc(item.doi||"")}" placeholder="10.xxxx/xxxxx"></span>
+            <div id="tailFieldsWrap" style="display:contents;"></div>
           </div>
           <div style="margin-top:.5rem;">
             <p style="font-size:.74rem;color:#6b7280;margin:0 0 .2rem 0;">Abstract</p>
@@ -1779,31 +1788,43 @@
     renderAnnotationPanel(id, pdfViewerUrl);
 
     // ---- Edit metadata ----
+    // Inputs follow the chosen type (Zotero's fields for it). Values typed so
+    // far are kept when the type changes; fields of the old type that the new
+    // one doesn't have stay stored (shown under the type's fields).
+    const draft = { ...extraFields };
+    let draftVenue = item.venue || "";
+    const PH = { date:"YYYY-MM-DD", accessed:"YYYY-MM-DD", filing_date:"YYYY-MM-DD", pages:"e.g. 64–75" };
+    function readInputs(){
+      $$("#metaEdit [data-ef]").forEach(el => { draft[el.dataset.ef] = el.value.trim(); });
+      const v = $("#editVenue"); if (v) draftVenue = v.value.trim();
+    }
+    const inputRow = (key, label) => `
+        <span class="fg-label">${esc(label)}</span>
+        <span class="fg-value"><input data-ef="${key}" class="input" value="${esc(String(draft[key]??""))}" placeholder="${esc(PH[key] || (SCHEMA.ROLES[key] ? "First Last, First Last" : label))}"></span>`;
     function renderExtraFieldInputs(type) {
-      const wrap = $("#extraFieldsWrap");
-      if (!wrap) return;
-      const fields = (ITEM_TYPES[type] || ITEM_TYPES["journal-article"]).fields;
-      if (!fields.length) { wrap.innerHTML = ""; return; }
-      // Output fg-label/fg-value pairs inside display:contents so they join the field-grid
-      wrap.innerHTML = fields.map(f=>`
-        <span class="fg-label">${EXTRA_LABELS[f]||f}</span>
-        <span class="fg-value"><input id="ef_${f}" class="input" value="${esc(String(extraFields[f]||""))}" placeholder="${EXTRA_LABELS[f]||f}"></span>
-      `).join("");
+      const t = SCHEMA.TYPES[type] || SCHEMA.TYPES["journal-article"];
+      $("#editCreatorLabel").textContent = t.creator[0] + "s";
+      $("#rolesWrap").innerHTML = t.roles.map(r => inputRow(r, SCHEMA.ROLES[r][0])).join("");
+      const own = SCHEMA.fieldsOf(type);
+      const venueRow = t.venue ? `
+        <span class="fg-label">${esc(t.venue[0])}</span>
+        <span class="fg-value"><input id="editVenue" class="input" value="${esc(draftVenue)}"></span>` : "";
+      $("#extraFieldsWrap").innerHTML = venueRow + own.filter(f => !f.tail).map(f => inputRow(f.key, f.label)).join("");
+      $("#tailFieldsWrap").innerHTML = own.filter(f => f.tail).map(f =>
+        f.key === "extra"
+          ? `<span class="fg-label">Extra</span><span class="fg-value"><textarea data-ef="extra" class="input" rows="2" style="width:100%;font-size:.8rem;">${esc(String(draft.extra??""))}</textarea></span>`
+          : inputRow(f.key, f.label)).join("");
     }
     renderExtraFieldInputs(itemType);
     $("#editItemType")?.addEventListener("change", function() {
+      readInputs();
       renderExtraFieldInputs(this.value);
-      $("#editVenueLabel").textContent = venueLabel(this.value);
     });
 
-    function collectExtraFields(type) {
-      const fields = (ITEM_TYPES[type] || ITEM_TYPES["journal-article"]).fields;
+    function collectExtraFields() {
+      readInputs();
       const ef = {};
-      for (const f of fields) {
-        const el = $(`#ef_${f}`);
-        const v = el ? el.value.trim() : (extraFields[f] || "");
-        if (v) ef[f] = v;
-      }
+      Object.entries(draft).forEach(([k, v]) => { const t = String(v ?? "").trim(); if (t) ef[k] = t; });
       return Object.keys(ef).length ? ef : null;
     }
 
@@ -1845,11 +1866,12 @@
       const newType = $("#editItemType")?.value || itemType;
       const patch = {
         item_type: newType,
-        extra_fields: collectExtraFields(newType),
+        extra_fields: collectExtraFields(),
         title:    $("#editTitle").value.trim()    || item.title,
         authors:  $("#editAuthors").value.trim()  || null,
         year:     $("#editYear").value.trim()     || null,
-        venue:    $("#editVenue").value.trim()    || null,
+        // types without a container keep the stored venue (not shown)
+        ...($("#editVenue") ? { venue: $("#editVenue").value.trim() || null } : {}),
         doi:      $("#editDoi").value.trim()      || null,
         abstract: $("#editAbstract").value.trim() || null,
       };

@@ -158,9 +158,17 @@ const STRING_FIELDS = [
   "title", "container-title", "collection-title", "volume", "issue", "page", "number",
   "edition", "publisher", "publisher-place", "event-title", "event-place", "genre",
   "DOI", "URL", "ISBN", "ISSN", "archive", "medium", "note",
+  // Zotero-style library fields (scripts/item-schema.js)
+  "collection-number", "number-of-pages", "number-of-volumes", "section", "authority",
+  "version", "dimensions", "scale", "status", "chapter-number", "references",
+  "archive_location", "call-number",
 ];
-const NAME_FIELDS = ["author", "editor", "translator"];
-const DATE_FIELDS = ["issued", "accessed"];
+// Kept only from the user's own metadata, never from Crossref: Crossref sends
+// "language": "en" and "container-title-short" for every record (styles that
+// use the short form would switch silently), and "source": "Crossref".
+const USER_ONLY_FIELDS = ["language", "title-short", "container-title-short", "source"];
+const NAME_FIELDS = ["author", "editor", "translator", "collection-editor", "container-author", "recipient", "interviewer"];
+const DATE_FIELDS = ["issued", "accessed", "submitted"];
 
 // citeproc understands a few inline tags in titles; Crossref titles can
 // carry others (<scp>, MathML, JATS) that would otherwise print literally.
@@ -190,11 +198,11 @@ function cleanDate(d) {
 }
 
 // Turns any CSL-ish object (client-built or Crossref) into a clean item.
-export function sanitizeCsl(raw) {
+export function sanitizeCsl(raw, opts = {}) {
   if (!raw || typeof raw !== "object") return null;
   const type = CROSSREF_TYPES[raw.type] || (CSL_TYPES.has(raw.type) ? raw.type : "document");
   const it = { type };
-  for (const k of STRING_FIELDS) {
+  for (const k of opts.user ? STRING_FIELDS.concat(USER_ONLY_FIELDS) : STRING_FIELDS) {
     let v = raw[k];
     if (Array.isArray(v)) v = v[0];
     if (v === null || v === undefined || v === "") continue;
@@ -250,16 +258,26 @@ export async function crossrefCsl(doi) {
 // Keys "fill" may add from Crossref — bibliographic details only; the
 // title, authors, year and type stay exactly as the user has them.
 const FILL_KEYS = ["volume", "issue", "page", "ISSN", "ISBN", "container-title"];
-const FILL_TYPES = new Set(["article-journal", "chapter", "paper-conference"]);
+// Books and chapters also take publisher, place, series, edition, editors
+const FILL_KEYS_BOOKISH = FILL_KEYS.concat(["publisher", "publisher-place", "collection-title", "edition", "editor"]);
+const BOOKISH = new Set(["book", "chapter", "paper-conference", "entry-encyclopedia", "entry-dictionary"]);
+const FILL_TYPES = new Set(["article-journal", ...BOOKISH]);
 function needsFill(csl) {
-  return !!csl && FILL_TYPES.has(csl.type) && (!csl.volume || !csl.page || !csl["container-title"]);
+  if (!csl || !FILL_TYPES.has(csl.type)) return false;
+  if (csl.type === "article-journal") return !csl.volume || !csl.page || !csl["container-title"];
+  if (csl.type === "book") return !csl.publisher || !csl["publisher-place"] || !csl.ISBN;
+  return !csl.page || !csl["container-title"] || !csl.publisher || !csl["publisher-place"];
 }
 function fillMissing(given, ref) {
   if (!ref) return given;
   const out = { ...given };
-  for (const k of FILL_KEYS) {
-    const empty = out[k] == null || String(out[k]).trim() === "";
-    if (empty && ref[k] != null && String(ref[k]).trim() !== "") out[k] = ref[k];
+  for (const k of BOOKISH.has(given.type) ? FILL_KEYS_BOOKISH : FILL_KEYS) {
+    // Crossref's book records hold the series in container-title
+    if (given.type === "book" && k === "container-title") continue;
+    const cur = out[k], val = ref[k];
+    const empty = cur == null || (Array.isArray(cur) ? !cur.length : String(cur).trim() === "");
+    const has = val != null && (Array.isArray(val) ? val.length > 0 : String(val).trim() !== "");
+    if (empty && has) out[k] = val;
   }
   return out;
 }
@@ -273,7 +291,7 @@ function fillMissing(given, ref) {
 export async function resolveItems(specs) {
   let lookups = 0;
   const jobs = specs.map((spec) => {
-    const given = sanitizeCsl(spec && spec.csl);
+    const given = sanitizeCsl(spec && spec.csl, { user: true });
     const doi = normalizeDoi((spec && spec.doi) || (given && given.DOI));
     const prefer = spec && spec.prefer;
     if (doi && lookups < MAX_CROSSREF_LOOKUPS && (prefer === "crossref" || (prefer === "fill" && needsFill(given)))) {

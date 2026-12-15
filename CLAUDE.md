@@ -2,8 +2,6 @@ ScienceEcosystem — Development Notes
 Last updated: 2026-06-25
 =======================================================
 
-check the info that can be added by refrences as feel like many things are still missing like pages of a book or location. do exactly as zotero does
-
 Is there a way to connect to publishers pages to see how your current publications are doing or is this kept hidden and will we not be able to connect to these things? i mean like example the https://wiley.scienceconnect.io/dashboard which is very good and also has access to autor pages login.
 
 https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-commerciele-uitgevers-en-flippen-hun-tijdschriften?utm_medium=social&utm_source=app&utm_campaign=earned&utm_content=20261011&utm_term=app-ios&gift=xKa7B
@@ -11,6 +9,58 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 =======================================================
 BUGS / QUICK FIXES
 =======================================================
+
+- [x] Library item fields = Zotero's (2026-12-15) — user's note: "many
+      things are still missing like pages of a book or location. do
+      exactly as zotero does". Before: 15 types with 0–4 fields each, no
+      Place, # of Pages, Series, Edition for chapters, no editors; the
+      edit form dropped any stored field not in the type's short list.
+      NEW scripts/item-schema.js (window.SE_ITEM_SCHEMA; the server runs
+      the same file in a vm context): Zotero's item types (42: our 15 +
+      magazine/newspaper/encyclopedia/dictionary/blog/forum/presentation/
+      software/standard/patent/map/manuscript/correspondence/e-mail/IM/
+      interview/artwork/audio/video/film/podcast/radio/TV/case/statute/
+      bill/hearing), each with Zotero's fields in Zotero's order and
+      Zotero's labels (Book Section, Thesis, Document, Publication,
+      Proceedings Title …), the type's main creator (Presenter, Inventor,
+      Programmer …) and its other roles (Editors, Book Authors, Series
+      Editors, Translators, Recipients, Interviewers) as "First Last,
+      First Last" fields, plus the fields every type has (Short Title,
+      Language, URL, Accessed, Archive, Loc. in Archive, Library Catalog,
+      Call Number, Rights, Extra). Each field has its Zotero name(s) and
+      CSL variable. Stored keys unchanged (old data still reads).
+      Library Info (library-page.js): view lists the type's fields (+ any
+      stored field of another type, so nothing is hidden); edit form is
+      built from the schema, type menu Common / More types, values kept
+      when switching type, fields of the old type stay stored; types
+      without a container (book, thesis…) don't show/overwrite venue.
+      Citations (cite.js fromLibrary): every field → its CSL variable
+      (type's own fields win, e.g. Institution over an old Publisher),
+      roles → editor/translator/collection-editor/container-author/…;
+      BibTeX + address, series, number (series no.), type, month,
+      language, note (Extra), @mastersthesis/@unpublished/@patent; RIS +
+      CY, T3, A3, A4, J2, ST, NV, M1, M3, LA, CN, N1, SP = # of pages for
+      books, 20 more TY types. server/cite.js keeps the new CSL variables
+      (language / short titles only from the user's own data, never from
+      Crossref — every Crossref record has "en" and short journal names).
+      Zotero sync: every Zotero field and creator role is imported into
+      its place (was: volume/issue/pages only, all creators as authors).
+      Fill-in for books: Crossref for publisher/ISBN/edition/series/
+      editors (book records: container-title = series, not venue), then
+      by ISBN like Zotero's Add by Identifier — Library of Congress SRU
+      (MODS: place, publisher, edition, page count), then Open Library;
+      books with only an ISBN (no DOI) are looked up too.
+      Verified (dev-branch user, torn down): CLRS by ISBN → Place
+      Cambridge, Mass, The MIT Press, 3rd ed., 1292 pages; ggplot2 book
+      (DOI) → series Use R!, Springer, 260 pages (no place: neither LoC
+      nor Open Library has one for it — fill by hand); chapter → book
+      title, pages 189–201; Chester still 166 / 64–75; edit form for
+      Book and Patent shows Zotero's fields; place kept across type
+      switch; saved editors/series → BibTeX editor/series/address, RIS
+      A2/T3/CY/SP; Zotero mapping unit-tested on chapter/book/patent/
+      thesis/web page; Crossref-based citations on paper pages
+      unchanged (none of the new variables in Crossref records).
+      service worker → se-v32.
 
 - [x] Library items missing volume/pages → incomplete BibTeX (2026-12-15)
       — user: Chester & Robson 2013 exported without volume = {166} and
