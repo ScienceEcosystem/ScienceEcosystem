@@ -1984,9 +1984,13 @@ function extractFiguresTablesFromText() {
     const entries = pageTextIndex.get(pageNum) || [];
     if (!entries.length) continue;
 
-    // Group spans into lines by proximity of vertical midpoint
+    // Group spans into lines by proximity of vertical midpoint. Text printed
+    // sideways (a landscape table turned a quarter) is grouped by its
+    // horizontal midpoint instead, read both ways (up or down the page).
+    const sideways = (e) => e.text.length >= 2 && (e.rect.bottom - e.rect.top) > 2 * (e.rect.right - e.rect.left);
     const lines = [];
     for (const e of entries) {
+      if (sideways(e)) continue;
       const midY = (e.rect.top + e.rect.bottom) / 2;
       const line = lines.find(l => Math.abs(l.midY - midY) < 8);
       if (line) {
@@ -1996,6 +2000,21 @@ function extractFiguresTablesFromText() {
       }
     }
     lines.sort((a, b) => a.midY - b.midY);
+    const cols = [];
+    for (const e of entries) {
+      if (!sideways(e)) continue;
+      const midX = (e.rect.left + e.rect.right) / 2;
+      const col = cols.find(c => Math.abs(c.midX - midX) < 8);
+      if (col) col.spans.push(e); else cols.push({ midX, spans: [e] });
+    }
+    cols.sort((a, b) => a.midX - b.midX);
+    for (const c of cols) {
+      c.spans.sort((a, b) => a.rect.top - b.rect.top);
+      const down = c.spans.map(e => e.text), up = [...down].reverse();
+      const cap = /^(table|fig)/i;
+      // the order whose text starts like a caption wins; else top-down
+      lines.push({ midY: Infinity, side: true, parts: cap.test(up.join(' ').trim()) && !cap.test(down.join(' ').trim()) ? up : down });
+    }
 
     for (let li = 0; li < lines.length; li++) {
       const lineText = lines[li].parts.join(' ').trim();
@@ -2008,7 +2027,8 @@ function extractFiguresTablesFromText() {
         if (!seen.has(key)) {
           seen.add(key);
           const rest = lineText.slice(figM[0].length).trim();
-          const nextLine = (lines[li + 1]?.parts.join(' ') || '').trim();
+          // (sideways lines: the neighbour isn't known to continue the caption)
+          const nextLine = lines[li].side ? '' : (lines[li + 1]?.parts.join(' ') || '').trim();
           const caption = (rest + (nextLine && !nextLine.match(/^(fig|table)/i) ? ' ' + nextLine : '')).slice(0, 220);
           figures.push({ number: num, caption: caption || lineText.slice(0, 120), page: pageNum });
         }
@@ -2023,7 +2043,8 @@ function extractFiguresTablesFromText() {
         if (!seen.has(key)) {
           seen.add(key);
           const rest = lineText.slice(tblM[0].length).trim();
-          const nextLine = (lines[li + 1]?.parts.join(' ') || '').trim();
+          // (sideways lines: the neighbour isn't known to continue the caption)
+          const nextLine = lines[li].side ? '' : (lines[li + 1]?.parts.join(' ') || '').trim();
           const caption = (rest + (nextLine && !nextLine.match(/^(fig|table)/i) ? ' ' + nextLine : '')).slice(0, 220);
           tables.push({ number: num, caption: caption || lineText.slice(0, 120), page: pageNum });
         }

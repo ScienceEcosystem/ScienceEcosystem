@@ -12,6 +12,39 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Table → CSV: sideways tables + booktabs rows (2026-12-15) — user
+      screenshot (their Hydrobiologia paper, Table 1 printed sideways in
+      one column, Springer rules top/under header/bottom): all five lakes
+      came out in ONE cell, caption and footnote as extra rows. The
+      sideways text itself was read fine; three real causes:
+      1) "Rows follow ruled lines" merged everything between two rules —
+      the whole body. Now per band (scripts/pdf-table.js buildGrid): a
+      band with 2+ records (row label + nearly every column filled, ≥50%
+      numbers) keeps each record as a row and joins continuation lines
+      ("(12)" under a date) to the record above; other bands are one row
+      (wrapped header → one header row); a one-cell group label above a
+      single record stays its own row ("Ours"); >25 lines never merge.
+      Rows from rules now from 1 interior rule (was 2).
+      2) Caption + notes inside the box: splitCaptionNotes() — a first
+      line "Table N …" (+ its wrapped lines above the first rule) becomes
+      the panel title, plain-text lines below the last rule become the
+      note ("Table note, not in the CSV: …" under the preview).
+      3) "Extract → CSV" couldn't find sideways tables: guessOnPage ran
+      only on upright text. Now per reading direction in that direction's
+      coordinates (sideways = full page length, no page-column split),
+      rect turned back to page space. pdf-reader.js's Tables list also
+      groups sideways spans into lines (by x, read up or down).
+      Also: the box's reading direction = the one most text pieces share
+      (was most characters — a box over prose + a sideways table read the
+      prose). Test PDF built like the user's page (LaTeX, rotated table
+      next to a prose column; the Springer PDF itself is behind a bot
+      check): drawn box, whole-page box and Extract → CSV all give the
+      6×13 table with the caption as title and the LAWA note set aside.
+      Regression on the 6 real PDFs: all tables identical except BERT
+      1/2/5, now one header row each ("Dev EM | F1 | Test EM | F1");
+      interactive test (lines, edit, CSV/BOM, copy, zoom, phone) passes.
+      service worker → se-v25.
+
 - [x] Plot → data: chart digitizer in the PDF reader (2026-12-15) — user:
       "start the plot digitizer" (TOOLS WE BUILD, after Table → CSV).
       NEW scripts/pdf-plot.js (after pdf-table.js). Toolbar "📈 Plot →

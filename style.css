@@ -2448,6 +2448,7 @@ body.tbl-drawing .pdf-page-wrap { outline: 1px dashed #7dd3fc; }
 .tbl-opts { display: flex; flex-wrap: wrap; gap: .4rem .9rem; align-items: center; font-size: .84rem; }
 .tbl-opts label { display: inline-flex; align-items: center; gap: .3rem; }
 .tbl-tip { margin: 0; font-size: .78rem; color: #475569; }
+.tbl-note { margin: 0; font-size: .75rem; color: #475569; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; }
 .tbl-msg { margin: .3rem 0; font-size: .88rem; }
 .tbl-scroll { overflow: auto; flex: 1; min-height: 80px; border: 1px solid #e5e7eb; border-radius: 6px; }
 .tbl-grid { border-collapse: collapse; font-size: .8rem; }
@@ -2465,7 +2466,7 @@ body.tbl-drawing .pdf-page-wrap { outline: 1px dashed #7dd3fc; }
 .tbl-extract-btn:hover, .plot-extract-btn:hover { background: #e0f2fe; }
 @media (max-width: 700px) { .tbl-panel { right: 8px; left: 8px; bottom: 8px; width: auto; max-height: 62vh; } }
 .tbl-min { position: absolute; right: 1.3rem; top: -.2rem; border: 0; background: none; font-size: 1rem; cursor: pointer; color: #334155; }
-.tbl-panel.tbl-collapsed .tbl-opts, .tbl-panel.tbl-collapsed .tbl-tip, .tbl-panel.tbl-collapsed .tbl-scroll, .tbl-panel.tbl-collapsed .tbl-msg { display: none; }
+.tbl-panel.tbl-collapsed .tbl-opts, .tbl-panel.tbl-collapsed .tbl-tip, .tbl-panel.tbl-collapsed .tbl-note, .tbl-panel.tbl-collapsed .tbl-scroll, .tbl-panel.tbl-collapsed .tbl-msg { display: none; }
 /* Plot → data (scripts/pdf-plot.js); shares the .tbl-panel look */
 .plot-capture { position: absolute; inset: 0; z-index: 40; cursor: crosshair; touch-action: none; background: rgba(2,132,199,.04); }
 .plot-capture-click { background: transparent; }

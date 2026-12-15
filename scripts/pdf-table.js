@@ -143,8 +143,10 @@
     const [x0, y0, x1, y1] = rect;
     const inside = items.map((it) => ({ it, gm: geom(it) })).filter(({ gm }) => gm.cx >= x0 && gm.cx <= x1 && gm.cy >= y0 && gm.cy <= y1);
     if (!inside.length) return null;
+    // reading direction = the one most pieces of text share (a sideways table
+    // next to a column of prose: the table has many short pieces, prose few long ones)
     const qc = [0, 0, 0, 0];
-    inside.forEach(({ gm }) => (qc[gm.q] += gm.w || 1));
+    inside.forEach(({ gm }) => (qc[gm.q] += 1));
     const F = frame(qc.indexOf(Math.max(...qc)));
     const frags = [];
     for (const { it, gm } of inside) {
@@ -213,21 +215,44 @@
     return out;
   }
 
-  // Merge lines between horizontal rules only when they look like wrapped
-  // cells. Rows that fill most columns with numbers are separate records
-  // (e.g. LaTeX booktabs rules around groups of results).
-  function ruledLooksRight() {
-    const cells = textRowCells();
-    const nc = T.bounds.length + 1;
-    // numbers, or the usual "no value" marks (-, –, NA, n/a, NR)
-    const isNum = (x) => /^[\s(\[]*(?:[-\u2212\u2013+<>≤≥~]?\s*[\d.,]+|[-\u2013\u2014]+\s*$|n\.?\s?a\.?\s*$|NR\s*$)/i.test(x);
-    const record = cells.map((row) => { const f = row.filter((x) => x.trim()); return f.length >= (nc <= 4 ? nc : nc - 1) && f.filter(isNum).length >= 0.5 * f.length; });
-    const bands = {};
-    T.rows.forEach((r, i) => { const b = bandOf(r); (bands[b] = bands[b] || []).push(i); });
-    const multi = Object.values(bands).filter((ix) => ix.length > 1);
-    if (!multi.length || Math.max(...multi.map((ix) => ix.length)) > 25) return false;
-    const recordBands = multi.filter((ix) => ix.filter((i) => record[i]).length >= 2).length;
-    return recordBands / multi.length < 0.5;
+  // The caption ("Table 1 …") above and the notes below a table are often
+  // inside the box (always when the box comes from the caption guess or the
+  // user draws generously). They aren't rows: take them out.
+  function splitCaptionNotes(rows, rules, fs) {
+    const none = { rows, caption: "", notes: "" };
+    if (rows.length < 3) return none;
+    const all = rows.flatMap((r) => r.frags);
+    const W = Math.max(...all.map((f) => f.u1)) - Math.min(...all.map((f) => f.u0));
+    const bigGap = Math.max(0.9 * fs, 4);
+    const phrase = (r) => !r.frags.slice(1).some((f, k) => f.u0 - r.frags[k].u1 > bigGap);
+    const span = (r) => r.frags[r.frags.length - 1].u1 - r.frags[0].u0;
+    const text = (r) => r.frags.map((f) => f.t).join(" ").replace(/\s+/g, " ").trim();
+    const mid = (r) => (r.top + r.bot) / 2;
+    const topRule = rules.h.length ? Math.max(...rules.h) : null, botRule = rules.h.length ? Math.min(...rules.h) : null;
+    let a = 0;
+    if (/^\s*(table|tab\.)\s*S?\d+[a-z]?\b/i.test(text(rows[0]))) {
+      a = 1;
+      // caption lines that wrap: no column gaps, paragraph-wide (or the short
+      // last line of one), and above the table's first rule when it has one
+      while (a < rows.length - 2 && phrase(rows[a]) && (topRule == null || mid(rows[a]) > topRule) &&
+        (span(rows[a]) > 0.5 * W || (span(rows[a - 1]) > 0.6 * W && rows[a - 1].v - rows[a].v < 1.8 * fs))) a++;
+    }
+    let z = rows.length;
+    // notes: a block of plain text lines at the bottom (below the last rule)
+    if (rows.slice(a).some((r) => !phrase(r))) {
+      while (z - 1 > a + 1 && phrase(rows[z - 1]) && (botRule == null || mid(rows[z - 1]) < botRule)) z--;
+      if (!rows.slice(z).some((r) => span(r) > 0.5 * W)) z = rows.length;
+    }
+    if (!a && z === rows.length) return none;
+    return { rows: rows.slice(a, z), caption: rows.slice(0, a).map(text).join(" "), notes: rows.slice(z).map(text).join(" ").replace(/(\w)- (\w)/g, "$1$2") };
+  }
+
+  // A line "is a record" when it has a row label and fills (nearly) every
+  // column, mostly with numbers or the usual "no value" marks (-, –, NA, n/a,
+  // NR). A second header line ("| 392k | 363k |…") has no row label.
+  function recordRows(grid, nc) {
+    const isNum = (x) => /^[\s(\[]*(?:[-−–+<>≤≥~]?\s*[\d.,]+|[-–—]+\s*$|n\.?\s?a\.?\s*$|NR\s*$)/i.test(x);
+    return grid.map((row) => { const f = row.filter((x) => x.trim()); return !!(row[0] || "").trim() && f.length >= Math.max(2, nc <= 4 ? nc : nc - 1) && f.filter(isNum).length >= 0.5 * f.length; });
   }
   function textRowCells() {
     const B = [...T.bounds].sort((a, b) => a - b), nc = B.length + 1, fs = T.fs;
@@ -238,22 +263,38 @@
     });
   }
   function bandOf(r) { const m = (r.top + r.bot) / 2; return T.rules.h.filter((c) => c > m).length; }
-  function bandCounts() { const c = new Array(T.rules.h.length + 1).fill(0); T.rows.forEach((r) => c[bandOf(r)]++); return c.filter((x) => x > 0); }
 
   function buildGrid() {
     const { rows } = T;
     const nc = T.bounds.length + 1;
     let grid = textRowCells();
     if (T.ruled) {
-      // one table row per band between horizontal rules; wrapped lines join
-      const out = [], bandIdx = [];
-      grid.forEach((row, i) => {
-        const b = bandOf(rows[i]);
-        if (bandIdx.length && bandIdx[bandIdx.length - 1] === b) {
-          const prev = out[out.length - 1];
-          row.forEach((x, k) => { if (x) prev[k] = prev[k] ? (/-$/.test(prev[k]) && /^[a-z]/.test(x) ? prev[k] + x : prev[k] + " " + x) : x; });
-        } else { out.push([...row]); bandIdx.push(b); }
-      });
+      // Rows follow the printed horizontal rules, band by band:
+      // - a band holding several records (lines filling the columns with
+      //   numbers, e.g. booktabs tables with only top/mid/bottom rules) keeps
+      //   each record as a row; a line in between that only continues a cell
+      //   ("(12)" under a date) joins the record above it
+      // - any other band is one row whose cells wrapped over several lines
+      //   (a wrapped header, one row per trial…)
+      const rec = recordRows(grid, nc);
+      const join = (dst, row) => row.forEach((x, k) => { if (x) dst[k] = dst[k] ? (/-$/.test(dst[k]) && /^[a-z]/.test(x) ? dst[k] + x : dst[k] + " " + x) : x; });
+      const bands = [];
+      grid.forEach((row, i) => { const b = bandOf(rows[i]), last = bands[bands.length - 1]; if (last && last.b === b) last.ix.push(i); else bands.push({ b, ix: [i] }); });
+      const out = [];
+      for (const { ix } of bands) {
+        const nrec = ix.filter((i) => rec[i]).length;
+        const filled = (i) => grid[i].filter((x) => x.trim()).length;
+        if (nrec >= 2) {
+          // lines before the first record stay rows of their own (a group label like "Published")
+          let cur = null, seen = false;
+          for (const i of ix) { if (rec[i] || !seen) out.push((cur = [...grid[i]])); else join(cur, grid[i]); seen = seen || rec[i]; }
+        } else if (ix.length > 25) ix.forEach((i) => out.push([...grid[i]])); // a long unruled stretch: not one cell
+        else {
+          let k = 0;
+          if (nrec === 1 && !rec[ix[0]] && filled(ix[0]) === 1) out.push([...grid[ix[k++]]]); // group label above one record ("Ours")
+          const cur = [...grid[ix[k]]]; ix.slice(k + 1).forEach((i) => join(cur, grid[i])); out.push(cur);
+        }
+      }
       grid = out;
     }
     if (T.opts.join) {
@@ -302,16 +343,21 @@
     }
     T.F = res.F; T.ext = res.ext;
     T.fs = median(res.frags.map((f) => f.h)) || 8;
-    T.rows = groupRows(res.frags);
-    T.rules = rulesInFrame(await pageSegments(pageNum), T.F, T.ext, T.rows);
+    const segs = await pageSegments(pageNum);
+    const allRows = groupRows(res.frags);
+    const cut = splitCaptionNotes(allRows, rulesInFrame(segs, T.F, T.ext, allRows), T.fs);
+    T.rows = cut.rows;
+    if (cut.caption && !T.caption) { T.caption = cut.caption; const m = cut.caption.match(/^\s*(?:table|tab\.)\s*(S?\d+[a-z]?)/i); if (m && !T.number) T.number = m[1]; }
+    T.notes = cut.notes;
+    T.rules = rulesInFrame(segs, T.F, T.ext, T.rows);
     // Ruled tables: vertical rules are the columns, horizontal rules the rows
     // vertical rules win; whitespace gaps fill in columns that have no rule
     const ws = autoColumns(T.rows, T.fs);
     T.bounds = T.rules.v.length >= 2 ? [...T.rules.v]
       : [...T.rules.v, ...ws.filter((u) => !T.rules.v.some((r) => Math.abs(r - u) < Math.max(6, T.fs)))].sort((a, b) => a - b);
     T.autoBounds = [...T.bounds];
-    T.canRule = T.rules.h.length >= 2;
-    T.ruled = T.canRule && ruledLooksRight();
+    T.canRule = T.rules.h.length >= 1;
+    T.ruled = T.canRule;
     buildGrid();
     render(); drawOverlay();
     return T;
@@ -331,29 +377,45 @@
   }
   async function guessOnPage(pageNum, number) {
     const { page, items } = await pageData(pageNum);
-    const [px0, , px1] = page.view;
-    const mid = (px0 + px1) / 2;
-    const hs = items.map((it) => ({ it, gm: geom(it) })).filter((x) => x.gm.q === 0);
+    const all = items.map((it) => ({ it, gm: geom(it) }));
     const n0 = String(number || "").replace(/[^\w]/g, "");
     // a caption, not a mention: "Table 2." / "Table 2:" / "Table 2 Baseline…" / "TABLE 2 |"
     // no "i" flag: the word after the number must really start with a capital
     const capRe = new RegExp("^\\s*[Tt][Aa][Bb][Ll][Ee]\\s*" + n0 + "(?:\\s*[.:|–—]|\\s+(?=[A-Z])|\\s*$)");
-    const caps = [];
-    for (let k = 0; k < hs.length; k++) {
-      const t = hs[k].it.str;
-      if (/^\s*table\s*$/i.test(t) && hs[k + 1]) { if (capRe.test("Table " + hs[k + 1].it.str + (hs[k + 2] ? " " + hs[k + 2].it.str : ""))) caps.push(hs[k]); }
-      else if (capRe.test(t + (hs[k + 1] && /^\s*table\s*\S+\s*$/i.test(t) ? " " + hs[k + 1].it.str : ""))) caps.push(hs[k]);
-    }
     let best = null;
-    for (const cap of caps) {
-      // the table can sit in the caption's column or span the page; try both
-      const full = Object.assign([px0, px1], { full: true });
-      const ranges = cap.gm.e > mid - 5 ? [[mid - 5, px1], full] : [[px0, mid + 5], full];
-      for (const dir of [1, -1]) { // 1 = table below the caption, -1 = above
-        const col = bodyFor(hs, cap, ranges[0], dir), wide = bodyFor(hs, cap, ranges[1], dir);
-        // a wide table also scores well in one column (just cut off): prefer the full width when it's about as good
-        const r = wide && (!col || wide.score >= col.score - 0.1) ? wide : col;
-        if (r && (!best || r.score > best.score)) best = r;
+    // each reading direction on its own: a landscape table printed sideways
+    // has its caption and text turned a quarter
+    for (const q of [0, 1, 2, 3]) {
+      const F = frame(q);
+      const hs = all.filter((x) => x.gm.q === q).map(({ it, gm }) => {
+        const [u, v] = F.to(gm.e, gm.f), [cu] = F.to(gm.cx, gm.cy);
+        return { it, gm: { ...gm, e: u, f: v, cx: cu } };
+      });
+      if (!hs.length) continue;
+      const vw = page.view, cs = [[vw[0], vw[1]], [vw[2], vw[1]], [vw[0], vw[3]], [vw[2], vw[3]]].map(([x, y]) => F.to(x, y));
+      const px0 = Math.min(...cs.map((c) => c[0])), px1 = Math.max(...cs.map((c) => c[0]));
+      const mid = (px0 + px1) / 2;
+      const caps = [];
+      for (let k = 0; k < hs.length; k++) {
+        const t = hs[k].it.str;
+        if (/^\s*table\s*$/i.test(t) && hs[k + 1]) { if (capRe.test("Table " + hs[k + 1].it.str + (hs[k + 2] ? " " + hs[k + 2].it.str : ""))) caps.push(hs[k]); }
+        else if (capRe.test(t + (hs[k + 1] && /^\s*table\s*\S+\s*$/i.test(t) ? " " + hs[k + 1].it.str : ""))) caps.push(hs[k]);
+      }
+      for (const cap of caps) {
+        // the table can sit in the caption's column or span the page; try both
+        const full = Object.assign([px0, px1], { full: true });
+        // (page columns only exist for upright text: a sideways table runs the page's length)
+        const ranges = q !== 0 ? [full, full] : cap.gm.e > mid - 5 ? [[mid - 5, px1], full] : [[px0, mid + 5], full];
+        for (const dir of [1, -1]) { // 1 = table below the caption, -1 = above
+          const col = bodyFor(hs, cap, ranges[0], dir), wide = bodyFor(hs, cap, ranges[1], dir);
+          // a wide table also scores well in one column (just cut off): prefer the full width when it's about as good
+          const r = wide && (!col || wide.score >= col.score - 0.1) ? wide : col;
+          if (r && (!best || r.score > best.score)) {
+            // back to page coordinates
+            const pc = [[r.rect[0], r.rect[1]], [r.rect[2], r.rect[1]], [r.rect[0], r.rect[3]], [r.rect[2], r.rect[3]]].map(([u, v]) => F.from(u, v));
+            best = { ...r, rect: [Math.min(...pc.map((c) => c[0])), Math.min(...pc.map((c) => c[1])), Math.max(...pc.map((c) => c[0])), Math.max(...pc.map((c) => c[1]))] };
+          }
+        }
       }
     }
     return best && best.score >= 0.35 ? best : null;
@@ -575,7 +637,7 @@
     p.innerHTML = `
       <header class="tbl-head"><strong>${esc(title)}</strong><span class="muted"> \u00b7 page ${T.page} \u00b7 ${nr} rows × ${nc} columns${T.ruled ? " \u00b7 rows from ruled lines" : T.rules?.v.length ? " \u00b7 columns from ruled lines" : ""}</span><button type="button" class="tbl-min" data-act="min" aria-label="Shrink panel" title="Shrink / expand">${collapsed ? "▴" : "▾"}</button><button type="button" class="tbl-x" data-act="close" aria-label="Close">✕</button></header>
       <div class="tbl-opts">
-        ${T.canRule ? `<label title="Each band between the table's printed horizontal lines becomes one row"><input type="checkbox" id="tblRuled"${T.ruled ? " checked" : ""}> Rows follow ruled lines</label>` : ""}
+        ${T.canRule ? `<label title="Use the table's printed horizontal lines: lines between two rules that only continue a cell are joined into one row"><input type="checkbox" id="tblRuled"${T.ruled ? " checked" : ""}> Rows follow ruled lines</label>` : ""}
         <label title="Rows with text in less than half the columns are joined to the row above"><input type="checkbox" id="tblJoin"${T.opts.join ? " checked" : ""}> Join wrapped lines</label>
         <label><input type="checkbox" id="tblClean"${T.opts.clean ? " checked" : ""}> Clean numbers (− → -)</label>
         <button type="button" class="btn btn-secondary btn-xs" data-act="autocols"${sameBounds() ? " disabled" : ""}>Auto columns</button>
@@ -583,6 +645,7 @@
       </div>
       <p class="tbl-tip">Columns wrong? On the page: drag a blue line, double-click in the box to add one, double-click a line to remove it. Cells here can be edited.</p>
       <div class="tbl-scroll"><table class="tbl-grid"><thead>${head}</thead><tbody>${body}</tbody></table></div>
+      ${T.notes ? `<p class="tbl-note muted" title="${esc(T.notes)}">Table note, not in the CSV: ${esc(T.notes.slice(0, 160))}${T.notes.length > 160 ? "…" : ""}</p>` : ""}
       <div class="tbl-actions">
         <button type="button" class="btn btn-primary btn-xs" data-act="copy">Copy for Excel / Sheets</button>
         <button type="button" class="btn btn-secondary btn-xs" data-act="csv">↓ CSV</button>
