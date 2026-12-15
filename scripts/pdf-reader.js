@@ -495,6 +495,14 @@ async function renderTextLayer(page, viewport, layerEl, tooltipEl) {
     }
   }
 
+  // pdf.js sizes every span as calc(var(--scale-factor) * <font size>px)
+  // and fits its width to the printed line from that font size. Its own
+  // viewer CSS sets --scale-factor; we don't load that CSS, so without this
+  // the font size was invalid, spans fell back to the inherited 16px and
+  // came out up to ~35% wider (or narrower) than the text on the canvas —
+  // search highlights ran into the next column, selections overshot.
+  layerEl.style.setProperty('--scale-factor', String(viewport.scale));
+
   const textLayer = new pdfjsLib.TextLayer({
     textContentSource: textContent,
     container: layerEl,
@@ -1372,6 +1380,7 @@ async function renderAllPages() {
   renderPdfLinksSidebar();
   pageRendering = false;
   searchAllText = null;
+  if (_searchQuery) runSearch(_searchQuery, true);
   renderOutline();
   renderThumbnails();
   startScrollPageTracker();
@@ -1519,54 +1528,112 @@ async function renderThumbnails() {
 }
 
 // ---- Feature 4: Full-text search ----
-let searchMatches = [];
+// Marks only the matched words (a <mark> inside the text-layer span, the
+// way pdf.js's own viewer does), not the whole line. Each page's spans are
+// joined into one string first, so a phrase that wraps onto the next line
+// ("invasive / species") or is hyphenated at a line end ("re- / view")
+// is still found. One match = one entry, even when it spans two lines.
+let searchMatches = [];   // [[mark, mark…], …]
 let searchIndex = -1;
-let searchAllText = null; // { page: n, spans: [{el, text}] }[]
+let searchAllText = null; // [{ page, spans: [el], text, map: [[spanIdx, offset]|null] }]
+let _searchQuery = '';
 
 async function buildSearchIndex() {
   if (searchAllText) return;
   searchAllText = [];
   document.querySelectorAll('.pdf-page-wrap').forEach(wrap => {
     const page = Number(wrap.getAttribute('data-page') || 0);
-    const spans = Array.from(wrap.querySelectorAll('.pdf-text-layer span')).map(el => ({
-      el,
-      text: (el.textContent || '').toLowerCase()
-    })).filter(s => s.text.trim());
-    if (spans.length) searchAllText.push({ page, spans });
+    const spans = Array.from(wrap.querySelectorAll('.pdf-text-layer span')).filter(el => (el.textContent || '').trim());
+    if (!spans.length) return;
+    let text = '';
+    const map = [];
+    spans.forEach((el, si) => {
+      const t = (el.textContent || '').toLowerCase();
+      const next = spans[si + 1] ? (spans[si + 1].textContent || '') : '';
+      // Line-end hyphen followed by a lowercase letter: join the word.
+      const hyphenJoin = /[a-z\u00df-\u00ff]-$/i.test(t.trimEnd()) && /^[a-z\u00df-\u00ff]/.test(next.trimStart());
+      const end = hyphenJoin ? t.trimEnd().length - 1 : t.length;
+      for (let i = 0; i < end; i++) { text += t[i]; map.push([si, i]); }
+      if (!hyphenJoin && si < spans.length - 1) { text += ' '; map.push(null); }
+    });
+    searchAllText.push({ page, spans, text: text.replace(/\s/g, ' '), map });
   });
 }
 
-async function runSearch(query) {
-  const q = query.trim().toLowerCase();
+function clearSearchMarks() {
+  const touched = new Set();
+  document.querySelectorAll('mark.pdf-search-hit').forEach(m => { if (m.parentElement) touched.add(m.parentElement); });
+  touched.forEach(span => { span.textContent = span.textContent; }); // back to one text node
+}
+
+function markSpanRanges(span, ranges) {
+  // ranges: [[start, end, matchNo]] within this span's text, sorted, non-overlapping
+  const text = span.textContent || '';
+  const frag = document.createDocumentFragment();
+  const marks = [];
+  let pos = 0;
+  for (const [a, b, matchNo] of ranges) {
+    if (a > pos) frag.appendChild(document.createTextNode(text.slice(pos, a)));
+    const m = document.createElement('mark');
+    m.className = 'pdf-search-hit';
+    m.textContent = text.slice(a, b);
+    frag.appendChild(m);
+    marks.push([matchNo, m]);
+    pos = b;
+  }
+  if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+  span.textContent = '';
+  span.appendChild(frag);
+  return marks;
+}
+
+async function runSearch(query, keepIndex) {
+  const q = query.trim().toLowerCase().replace(/\s+/g, ' ');
   const countEl = document.getElementById('pdfSearchCount');
-  // Clear previous highlights
-  document.querySelectorAll('.pdf-search-highlight').forEach(el => {
-    el.classList.remove('pdf-search-highlight', 'current');
-  });
+  clearSearchMarks();
+  const prevIndex = searchIndex;
   searchMatches = [];
   searchIndex = -1;
+  _searchQuery = q;
   if (!q || q.length < 2) { if (countEl) countEl.textContent = ''; return; }
 
   await buildSearchIndex();
 
-  for (const { spans } of (searchAllText || [])) {
-    for (const { el, text } of spans) {
-      if (text.includes(q)) {
-        el.classList.add('pdf-search-highlight');
-        searchMatches.push(el);
+  for (const pg of (searchAllText || [])) {
+    const perSpan = new Map(); // spanIdx -> [[start, end, matchNo]]
+    let from = 0, at;
+    while ((at = pg.text.indexOf(q, from)) !== -1) {
+      const matchNo = searchMatches.length;
+      searchMatches.push([]);
+      let cur = null;
+      for (let i = at; i < at + q.length; i++) {
+        const mp = pg.map[i];
+        if (!mp) continue;
+        const [si, off] = mp;
+        if (cur && cur[0] === si && cur[2] === off) { cur[2] = off + 1; continue; }
+        cur = [si, off, off + 1];
+        if (!perSpan.has(si)) perSpan.set(si, []);
+        perSpan.get(si).push([off, off + 1, matchNo, cur]);
       }
+      from = at + q.length;
     }
+    perSpan.forEach((list, si) => {
+      const ranges = list.map(([, , matchNo, c]) => [c[1], c[2], matchNo]);
+      for (const [matchNo, m] of markSpanRanges(pg.spans[si], ranges)) searchMatches[matchNo].push(m);
+    });
   }
+  searchMatches = searchMatches.filter(ms => ms.length);
 
-  if (countEl) countEl.textContent = searchMatches.length ? `1/${searchMatches.length}` : '0';
-  if (searchMatches.length) jumpSearchMatch(0);
+  if (!searchMatches.length) { if (countEl) countEl.textContent = '0'; return; }
+  const start = keepIndex && prevIndex >= 0 ? Math.min(prevIndex, searchMatches.length - 1) : 0;
+  jumpSearchMatch(start, keepIndex);
 }
 
-function jumpSearchMatch(idx) {
+function jumpSearchMatch(idx, noScroll) {
   if (!searchMatches.length) return;
   idx = ((idx % searchMatches.length) + searchMatches.length) % searchMatches.length;
-  searchMatches.forEach((el, i) => el.classList.toggle('current', i === idx));
-  searchMatches[idx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  searchMatches.forEach((ms, i) => ms.forEach(m => m.classList.toggle('current', i === idx)));
+  if (!noScroll) searchMatches[idx][0].scrollIntoView({ behavior: 'smooth', block: 'center' });
   searchIndex = idx;
   const countEl = document.getElementById('pdfSearchCount');
   if (countEl) countEl.textContent = `${idx + 1}/${searchMatches.length}`;

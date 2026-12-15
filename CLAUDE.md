@@ -12,6 +12,27 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] PDF reader search highlighted whole lines, past the column
+      (2026-12-15) — user screenshot: "invasive species" lit up the whole
+      line, and the box ran into the next column. Two causes:
+      1) The invisible text layer was mis-sized for every PDF: pdf.js 4.8
+      sets each span's font-size as calc(var(--scale-factor) * Npx) and
+      fits its width from that; --scale-factor comes from pdf.js's own
+      viewer CSS, which we don't load → invalid font size → inherited
+      16px → spans 0.8–1.7× the printed width depending on zoom and font
+      (measured 1.34× median at 150% on Chester & Robson 2013). Also
+      skewed text selection, selection-based highlights and citation
+      boxes. renderTextLayer() now sets --scale-factor = viewport.scale
+      on the layer → widths within 0.3% of the PDF's own item widths.
+      2) Search marked the whole span (= one printed line). Now it joins
+      each page's spans into one string (line-end hyphen + lowercase =
+      joined word) and wraps only the matched characters in
+      <mark class="pdf-search-hit"> inside the span (as pdf.js's viewer
+      does); a match across two lines is one result with two marks.
+      Re-applied after zoom (same result number kept). Same paper:
+      7 → 10 results (wrapped phrases now found), "review by rahel"
+      found across "re- / view", no page errors. service worker → se-v29.
+
 - [x] Uploaded PDFs stored cut short (2026-12-15) — user re-attached
       Chester & Robson 2013 (Biol. Conserv., 12 pages, 436 KB) after
       removing it; the reader said "PDF no longer available … Invalid Root

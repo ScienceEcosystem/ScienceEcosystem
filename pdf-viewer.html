@@ -177,14 +177,19 @@
     .pdf-tab-btn { color: #555; }
     .pdf-tab-btn.active { color: #0369a1; border-bottom-color: #0284c7 !important; }
 
-    /* Search highlight */
-    .pdf-search-highlight {
+    /* Search highlight: only the matched words (a <mark> inside the
+       transparent text-layer span, so it inherits the span's scaling) */
+    .pdf-text-layer mark.pdf-search-hit {
+      position: static;
+      color: transparent;
       background: rgba(255,200,0,.5);
       border-radius: 2px;
+      padding: 0;
+      margin: 0;
     }
-    .pdf-search-highlight.current {
-      background: rgba(255,120,0,.65);
-      outline: 2px solid #e67e22;
+    .pdf-text-layer mark.pdf-search-hit.current {
+      background: rgba(255,120,0,.6);
+      box-shadow: 0 0 0 1.5px #e67e22;
     }
 
     .pdf-viewer-iframe {
