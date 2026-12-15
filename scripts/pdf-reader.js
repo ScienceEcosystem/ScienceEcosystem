@@ -797,6 +797,17 @@ async function renderLinkLayer(page, viewport, layerEl, pageNumber, tooltipEl) {
     annotationsList = [];
   }
 
+  // Measure the text layer once per page (not once per link — some PDFs
+  // have hundreds of links per page), and add the links in one go at the
+  // end so measuring never forces a re-layout.
+  const textLayerEl = pageWrap && pageWrap.querySelector('.pdf-text-layer');
+  const boxes = textLayerEl ? textLayerBoxes(textLayerEl) : null;
+  const citeCentres = boxes ? Array.from(textLayerEl.querySelectorAll('mark.citation-highlight')).map(mk => {
+    const r = mk.getBoundingClientRect();
+    return { x: (r.left + r.right) / 2 - boxes.wr.left, y: (r.top + r.bottom) / 2 - boxes.wr.top };
+  }) : [];
+  const frag = document.createDocumentFragment();
+
   for (const ann of annotationsList) {
     if (!ann || ann.subtype !== 'Link' || !ann.rect) continue;
     const rect = viewport.convertToViewportRectangle(ann.rect);
@@ -818,10 +829,15 @@ async function renderLinkLayer(page, viewport, layerEl, pageNumber, tooltipEl) {
     let inferredLabel = '';
     let hitText = '';
     try {
-      const hits = (pageTextIndex.get(pageNumber) || []).filter(s => {
-        return !(s.rect.right < left || s.rect.left > left + width || s.rect.bottom < top || s.rect.top > top + height);
-      });
-      hitText = hits.map(h => h.text).join(' ');
+      // Only the characters under the link, not every line it touches
+      // (needs the text layer, which is sized to the printed text).
+      hitText = boxes ? textUnderRect(textLayerEl, left, top, width, height, boxes) : '';
+      if (!hitText) {
+        const hits = (pageTextIndex.get(pageNumber) || []).filter(s => {
+          return !(s.rect.right < left || s.rect.left > left + width || s.rect.bottom < top || s.rect.top > top + height);
+        });
+        hitText = hits.map(h => h.text).join(' ');
+      }
       inferredLabel = labelFromTextHits(hitText);
     } catch (_) {}
     if (url) {
@@ -845,6 +861,12 @@ async function renderLinkLayer(page, viewport, layerEl, pageNumber, tooltipEl) {
       // in-PDF jump — that one's useful.
       const trimmed = hitText.trim();
       const isFigTbl = /fig(ure)?\.?\s*\d|table\s*\d/i.test(trimmed);
+      // Publishers often put ONE link over a whole citation group (Elsevier:
+      // "(Hazell et al., 2004; Cooper et al., 2005; …)" all pointing at the
+      // first reference), one rectangle per printed line. Where the text
+      // layer has already marked the citations under this link, leave the
+      // clicks to those marks — each citation then opens on its own.
+      if (!isFigTbl && citeCentres.some(c => c.x >= left && c.x <= left + width && c.y >= top && c.y <= top + height)) continue;
       const refNum = isFigTbl ? null : findRefNumberInText(trimmed);
       // Even with no local reference data to resolve against (e.g. GROBID
       // failed and the PDF's own bibliography isn't in a format the
@@ -876,8 +898,9 @@ async function renderLinkLayer(page, viewport, layerEl, pageNumber, tooltipEl) {
     } else {
       continue;
     }
-    layerEl.appendChild(linkEl);
+    frag.appendChild(linkEl);
   }
+  layerEl.appendChild(frag);
 }
 
 // Builds "lastname_year" → ref number, from whichever reference source is
@@ -887,26 +910,38 @@ async function renderLinkLayer(page, viewport, layerEl, pageNumber, tooltipEl) {
 // references when present, since that's the numbering getExtractedRefByNumber
 // (and the Refs sidebar) actually uses.
 function buildAuthorYearMap() {
+  // Keys: "surname_2008", "surname_2008b" (same first author + year twice
+  // → a/b/c in list order, as author–year styles letter them) and
+  // "surname&second_2008" for two-author references. Surnames are
+  // accent-folded ("Gómez" = "gomez") the same way the in-text citations are.
   authorYearMap = new Map();
+  const add = (key, num) => { if (!authorYearMap.has(key)) authorYearMap.set(key, num); };
+  const index = (entries) => {
+    const seen = new Map();
+    for (const { first, second, year, num } of entries) {
+      if (!first || !year) continue;
+      const base = `${first}_${year}`;
+      const n = (seen.get(base) || 0); seen.set(base, n + 1);
+      add(base, num);
+      add(`${base}${String.fromCharCode(97 + n)}`, num);
+      if (second) add(`${first}&${second}_${year}`, num);
+    }
+  };
   if (extractedReferences.length) {
-    extractedReferences.forEach((ref) => {
-      const lastName = (ref.authors?.[0] || '')
-        .trim().split(' ').pop().toLowerCase().replace(/[^a-z]/g, '');
-      const year = String(ref.year || '').slice(0, 4);
-      if (!lastName || !year) return;
-      const key = `${lastName}_${year}`;
-      if (!authorYearMap.has(key)) authorYearMap.set(key, ref.number);
-    });
+    index(extractedReferences.map(ref => ({
+      first: _citeSurnameKey(ref.authors?.[0] || ''),
+      second: (ref.authors || []).length === 2 ? _citeSurnameKey(ref.authors[1]) : null,
+      year: String(ref.year || '').slice(0, 4),
+      num: ref.number,
+    })));
     return;
   }
-  openAlexRefsList.forEach((w, i) => {
-    const lastName = (w.authorships?.[0]?.author?.display_name || '')
-      .split(' ').pop().toLowerCase().replace(/[^a-z]/g, '');
-    const year = String(w.publication_year || '');
-    if (!lastName || !year) return;
-    const key = `${lastName}_${year}`;
-    if (!authorYearMap.has(key)) authorYearMap.set(key, i + 1);
-  });
+  index(openAlexRefsList.map((w, i) => ({
+    first: _citeSurnameKey(w.authorships?.[0]?.author?.display_name || ''),
+    second: (w.authorships || []).length === 2 ? _citeSurnameKey(w.authorships[1]?.author?.display_name || '') : null,
+    year: String(w.publication_year || ''),
+    num: i + 1,
+  })));
 }
 
 function applyCitationHighlights() {
@@ -976,118 +1011,225 @@ function findRefNumberInText(text) {
   return null;
 }
 
+// ── Text-layer helpers: wrap / unwrap a character range inside a span ────
+// Spans can already hold <mark>s (search hits, citations), so ranges are
+// found by walking the span's text nodes, never by rewriting its text.
+function wrapTextRange(span, start, end, make) {
+  const out = [];
+  const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  let pos = 0;
+  for (const node of nodes) {
+    const len = node.data.length;
+    const a = Math.max(start, pos), b = Math.min(end, pos + len);
+    if (a < b) {
+      let n = node;
+      if (a > pos) n = n.splitText(a - pos);
+      if (b < pos + len) n.splitText(b - a);
+      const el = make();
+      n.parentNode.insertBefore(el, n);
+      el.appendChild(n);
+      out.push(el);
+    }
+    pos += len;
+  }
+  return out;
+}
+
+function unwrapEl(el) {
+  const parent = el.parentNode;
+  if (!parent) return;
+  while (el.firstChild) parent.insertBefore(el.firstChild, el);
+  parent.removeChild(el);
+  const span = parent.closest ? (parent.closest('.pdf-text-layer span') || parent) : parent;
+  span.normalize();
+}
+
+// Screen box of character i of a span (for finding which characters sit
+// under a PDF link's rectangle).
+function charClientRect(span, i) {
+  const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+  let pos = 0;
+  while (walker.nextNode()) {
+    const n = walker.currentNode;
+    if (i < pos + n.data.length) {
+      const r = document.createRange();
+      r.setStart(n, i - pos); r.setEnd(n, i - pos + 1);
+      return r.getBoundingClientRect();
+    }
+    pos += n.data.length;
+  }
+  return null;
+}
+
+// The text under a rectangle (page-wrap coordinates): only the characters
+// whose centre lies inside it, from spans that overlap it by at least half
+// a line height — not every whole line the rectangle touches.
+function textLayerBoxes(layerEl) {
+  const wrap = layerEl && layerEl.closest('.pdf-page-wrap');
+  if (!wrap) return null;
+  return {
+    wr: wrap.getBoundingClientRect(),
+    spans: Array.from(layerEl.querySelectorAll('span'))
+      .filter(sp => (sp.textContent || '').trim())
+      .map(sp => ({ span: sp, text: sp.textContent, r: sp.getBoundingClientRect() })),
+  };
+}
+
+function textUnderRect(layerEl, left, top, width, height, boxes) {
+  boxes = boxes || textLayerBoxes(layerEl);
+  if (!boxes) return '';
+  const wr = boxes.wr;
+  const L = wr.left + left, R = L + width, T = wr.top + top, B = T + height;
+  const pieces = [];
+  for (const { span, text, r } of boxes.spans) {
+    const vOverlap = Math.min(r.bottom, B) - Math.max(r.top, T);
+    if (vOverlap < 0.5 * Math.min(r.height, height) || r.right < L || r.left > R) continue;
+    if (/rotate/.test(span.style.transform || '') || r.height > r.width * 1.5) { pieces.push({ t: text, y: r.top, x: r.left }); continue; }
+    const cx = (i) => { const c = charClientRect(span, i); return c ? (c.left + c.right) / 2 : -Infinity; };
+    let lo = 0, hi = text.length;               // first char with centre >= L
+    while (lo < hi) { const m = (lo + hi) >> 1; if (cx(m) >= L) hi = m; else lo = m + 1; }
+    const first = lo;
+    lo = first; hi = text.length;               // first char with centre > R
+    while (lo < hi) { const m = (lo + hi) >> 1; if (cx(m) > R) hi = m; else lo = m + 1; }
+    const sub = text.slice(first, lo);
+    if (sub.trim()) pieces.push({ t: sub, y: r.top, x: r.left });
+  }
+  pieces.sort((p, q) => (Math.abs(p.y - q.y) > 3 ? p.y - q.y : p.x - q.x));
+  return pieces.map(p => p.t).join(' ').replace(/\s+/g, ' ').trim();
+}
+
+// Author–year citations. NAME allows hyphens, accents, apostrophes and
+// lowercase particles ("da Silva", "de Blois", "van der Velde"); YEARS
+// takes lists ("2009, 2012", "2008a,b"). Inside parentheses every
+// "Name [et al. | and Name], year" is its own citation, so each one in a
+// group like "(Hazell et al., 2004; Cooper et al., 2005; …)" is clickable
+// on its own — whatever is in front ("e.g.", "see", "in Hong Kong:") is
+// skipped. Outside parentheses only the narrative form "Name (2011)".
+const _CITE_NAME = String.raw`(?:(?:da|de|del|della|di|do|dos|du|van|von|der|den|ter|le|la|el)\s+)*[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'’\-]+`;
+const _CITE_AUTH = String.raw`(${_CITE_NAME})(?:\s*et\s*al\.?|\s+(?:and|&)\s+(${_CITE_NAME}))?`;
+const _CITE_YEARS = String.raw`((?:19|20)\d{2}[a-z]?(?:\s*,\s*(?:(?:19|20)\d{2}[a-z]?|[a-z])(?![A-Za-z]))*)`;
+const _citeInParenRe = new RegExp(String.raw`${_CITE_AUTH}\s*,?\s*${_CITE_YEARS}`, 'g');
+const _citeNarrativeRe = new RegExp(String.raw`${_CITE_AUTH}\s*\(\s*${_CITE_YEARS}\s*\)`, 'g');
+const _citeParenGroupRe = /\(([^()]{4,900})\)/g;
+
+function _citeSurnameKey(name) {
+  const last = String(name || '').trim().split(/\s+/).pop() || '';
+  return last.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, '');
+}
+
+// Splits one regex match into a citation per year: "Vermonden et al.,
+// 2009, 2012" → [name…2009] and [2012]; "Davies et al., 2008a,b" →
+// [name…2008a] and [b] (→ 2008b).
+function _citeYearParts(m, authEndInMatch) {
+  const full = m[0], years = m[m.length - 1];
+  const yStart = full.lastIndexOf(years);
+  const parts = [];
+  const tokRe = /(19|20)\d{2}[a-z]?|(?<![A-Za-z])[a-z](?![A-Za-z])/g;
+  let t, baseYear = null, first = true;
+  while ((t = tokRe.exec(years))) {
+    let year = t[0];
+    if (/^[a-z]$/.test(year)) { if (!baseYear) continue; year = baseYear + year; }
+    else baseYear = year.slice(0, 4);
+    const s = first ? 0 : yStart + t.index;
+    const e = yStart + t.index + t[0].length;
+    parts.push({ s: m.index + s, e: m.index + e, year });
+    first = false;
+  }
+  return parts;
+}
+
 function applyCitationHighlightsToLayer(layerEl) {
-  // Works from whichever reference source is populated — PDF-extracted
-  // references (the common case) or the OpenAlex fallback list. Used to
-  // require openAlexRefsList specifically, which meant plain in-text
-  // citations on an extracted-references PDF never got highlighted at
-  // all (no hover preview, no click-to-popup) — the only interaction
-  // available was whatever the PDF's own embedded hyperlinks did, which
-  // for non-numeric (author-year) citations is a raw jump to the
-  // bibliography page inside the PDF itself.
-  // Note: this used to also bail out when BOTH openAlexRefsList and
-  // extractedReferences were empty (no local reference data at all) — but
-  // the multi-citation-group pass below can tag citations for LIVE
-  // resolution (looksLikeAuthorYearCitation) with zero local data, which
-  // is exactly the common case when reference extraction fails/finds
-  // nothing. Bailing out there silently skipped that pass entirely.
+  // Marks each in-text citation as its own clickable <mark> inside the
+  // text-layer span — only the citation's words, not the whole printed line.
+  // Numbered "[12]" citations resolve against the reference list; author–
+  // year citations resolve locally when the reference list has them, else
+  // live via OpenAlex on click (so every author–year citation is clickable,
+  // even with no reference data at all).
   if (!layerEl) return;
-  const hasAuthorYear = authorYearMap.size > 0;
-
-  const spans = Array.from(layerEl.querySelectorAll('span')).filter(s => !s.hasAttribute('data-ref-number'));
-  if (!spans.length) return;
-
-  let merged = '';
-  const offsets = [];
-  spans.forEach(span => {
-    const t = span.textContent || '';
-    offsets.push({ span, start: merged.length, end: merged.length + t.length });
-    merged += t;
+  layerEl.querySelectorAll('mark.citation-highlight').forEach(unwrapEl);
+  layerEl.querySelectorAll('span.citation-highlight').forEach(s => {
+    s.classList.remove('citation-highlight', 'active');
+    s.removeAttribute('data-ref-number'); s.removeAttribute('data-cite-live-id');
   });
 
-  const candidates = [];
-  let m;
+  const spans = Array.from(layerEl.querySelectorAll('span')).filter(s => (s.textContent || '').length);
+  if (!spans.length) return;
 
+  // Join spans in reading order. A space goes between spans on different
+  // lines or with a visible gap (so "Hamer and" + "Parris, 2011" doesn't
+  // become "andParris"); a line-end hyphen joins directly ("Snod-grass").
+  let merged = '';
+  const offsets = [];
+  let prevRect = null, prevText = '';
+  spans.forEach(span => {
+    const t = span.textContent || '';
+    const r = span.getBoundingClientRect();
+    if (prevRect && !/\s$/.test(prevText) && !/^\s/.test(t)) {
+      const newLine = Math.abs(r.top - prevRect.top) > prevRect.height * 0.5;
+      const gap = r.left - prevRect.right > Math.min(r.height, prevRect.height) * 0.15;
+      if ((newLine && !/-$/.test(prevText)) || (!newLine && gap)) merged += ' ';
+    }
+    offsets.push({ span, start: merged.length, end: merged.length + t.length });
+    merged += t;
+    prevRect = r; prevText = t;
+  });
+
+  const cands = [];
+  const resolve = (name, second, year) => {
+    const key = _citeSurnameKey(name);
+    return (second && authorYearMap.get(`${key}&${_citeSurnameKey(second)}_${year.slice(0, 4)}`))
+      || authorYearMap.get(`${key}_${year}`) || authorYearMap.get(`${key}_${year.slice(0, 4)}`) || null;
+  };
+  const addAuthorYear = (m) => {
+    const name = m[1], second = m[2] || null;
+    for (const part of _citeYearParts(m)) {
+      const refNum = resolve(name, second, part.year);
+      const namePart = merged.slice(m.index, m.index + m[0].lastIndexOf(m[m.length - 1])).replace(/[\s,(]+$/, '').replace(/([a-z])-\s?([a-z])/g, '$1$2');
+      const raw = `${namePart}, ${part.year}`;
+      cands.push({ start: part.s, end: part.e, refNum, rawText: refNum ? null : raw });
+    }
+  };
+
+  let m;
   _bracketRe.lastIndex = 0;
   while ((m = _bracketRe.exec(merged))) {
     const firstNum = parseInt(m[1].match(/\d+/)[0], 10);
     if (getExtractedRefByNumber(firstNum) || getRefByNumber(firstNum)) {
-      candidates.push({ start: m.index, end: m.index + m[0].length, refNum: firstNum, priority: 0 });
+      cands.push({ start: m.index, end: m.index + m[0].length, refNum: firstNum });
     }
   }
-
-  if (hasAuthorYear) {
-    _ayRe.lastIndex = 0;
-    while ((m = _ayRe.exec(merged))) {
-      const lastName = m[1].toLowerCase().replace(/[^a-z]/g, '');
-      const year = m[2].slice(0, 4);
-      const refNum = authorYearMap.get(`${lastName}_${year}`) || authorYearMap.get(`${lastName}_${m[2]}`);
-      if (refNum) candidates.push({ start: m.index, end: m.index + m[0].length, refNum, priority: 1 });
-    }
-
-    _narRe.lastIndex = 0;
-    while ((m = _narRe.exec(merged))) {
-      const lastName = m[1].toLowerCase().replace(/[^a-z]/g, '');
-      const year = m[2].slice(0, 4);
-      const refNum = authorYearMap.get(`${lastName}_${year}`) || authorYearMap.get(`${lastName}_${m[2]}`);
-      if (refNum) candidates.push({ start: m.index, end: m.index + m[0].length, refNum, priority: 2 });
+  _citeParenGroupRe.lastIndex = 0;
+  while ((m = _citeParenGroupRe.exec(merged))) {
+    const content = m[1], base = m.index + 1;
+    if (!/(19|20)\d{2}/.test(content) || /fig(ure)?\.?\s*\d|table\s*\d/i.test(content)) continue;
+    _citeInParenRe.lastIndex = 0;
+    let c;
+    while ((c = _citeInParenRe.exec(content))) {
+      const shifted = Object.assign([...c], { index: base + c.index });
+      addAuthorYear(shifted);
     }
   }
+  _citeNarrativeRe.lastIndex = 0;
+  while ((m = _citeNarrativeRe.exec(merged))) addAuthorYear(m);
 
-  // Multi-citation groups — "(Smith 2020; Jones et al. 2019a)". _ayRe above
-  // requires its own "(" immediately before the name and ")" immediately
-  // after the year, which is only ever true for the FIRST citation of a
-  // group and only when the group holds exactly one citation — every other
-  // citation in a semicolon-separated group has neither, so it's invisible
-  // to every pattern above. Finds each parenthesized group, then resolves
-  // each semicolon-separated piece independently (so each citation inside
-  // a group is still individually clickable, not one highlight spanning
-  // the whole group) — locally when possible, else tagged for live
-  // resolution via findRefNumberInText's same matching (bracket, then
-  // paren-wrapped, then bare "Lastname Year").
-  _citeGroupRe.lastIndex = 0;
-  while ((m = _citeGroupRe.exec(merged))) {
-    const groupStart = m.index + 1; // skip the "("
-    const content = m[1];
-    if (!content.includes(';')) continue; // single-citation case already covered by _ayRe above
-    let pieceOffset = 0;
-    for (const piece of content.split(';')) {
-      const pieceStart = groupStart + pieceOffset;
-      pieceOffset += piece.length + 1; // +1 for the consumed ';'
-      const trimmed = piece.trim();
-      if (!trimmed) continue;
-      const localStart = pieceStart + (piece.length - piece.trimStart().length);
-      const localEnd = localStart + trimmed.length;
-      const refNum = findRefNumberInText(trimmed);
-      if (refNum) {
-        candidates.push({ start: localStart, end: localEnd, refNum, priority: 3 });
-      } else if (looksLikeAuthorYearCitation(trimmed)) {
-        candidates.push({ start: localStart, end: localEnd, rawText: trimmed, priority: 3 });
-      }
-    }
-  }
-
-  // Resolve overlaps: earliest match wins; ties broken by priority (more specific pattern first)
-  candidates.sort((a, b) => a.start - b.start || a.priority - b.priority);
-  const accepted = [];
+  // Overlaps: earliest wins.
+  cands.sort((x, y) => x.start - y.start || (y.end - y.start) - (x.end - x.start));
   let lastEnd = -1;
-  for (const c of candidates) {
+  for (const c of cands) {
     if (c.start < lastEnd) continue;
-    accepted.push(c);
     lastEnd = c.end;
-  }
-
-  for (const c of accepted) {
+    const liveId = c.refNum ? null : _liveCiteTexts.push(c.rawText) - 1;
     for (const o of offsets) {
       if (o.end <= c.start || o.start >= c.end) continue;
-      if (o.span.hasAttribute('data-ref-number') || o.span.hasAttribute('data-cite-live-id')) continue;
-      o.span.classList.add('citation-highlight');
-      if (c.refNum) {
-        o.span.setAttribute('data-ref-number', String(c.refNum));
-      } else if (c.rawText) {
-        const id = _liveCiteTexts.push(c.rawText) - 1;
-        o.span.setAttribute('data-cite-live-id', String(id));
-      }
+      wrapTextRange(o.span, Math.max(0, c.start - o.start), Math.min(o.end, c.end) - o.start, () => {
+        const el = document.createElement('mark');
+        el.className = 'citation-highlight';
+        if (c.refNum) el.setAttribute('data-ref-number', String(c.refNum));
+        else el.setAttribute('data-cite-live-id', String(liveId));
+        return el;
+      });
     }
   }
 }
@@ -1561,29 +1703,17 @@ async function buildSearchIndex() {
 }
 
 function clearSearchMarks() {
-  const touched = new Set();
-  document.querySelectorAll('mark.pdf-search-hit').forEach(m => { if (m.parentElement) touched.add(m.parentElement); });
-  touched.forEach(span => { span.textContent = span.textContent; }); // back to one text node
+  document.querySelectorAll('mark.pdf-search-hit').forEach(unwrapEl);
 }
 
 function markSpanRanges(span, ranges) {
   // ranges: [[start, end, matchNo]] within this span's text, sorted, non-overlapping
-  const text = span.textContent || '';
-  const frag = document.createDocumentFragment();
   const marks = [];
-  let pos = 0;
   for (const [a, b, matchNo] of ranges) {
-    if (a > pos) frag.appendChild(document.createTextNode(text.slice(pos, a)));
-    const m = document.createElement('mark');
-    m.className = 'pdf-search-hit';
-    m.textContent = text.slice(a, b);
-    frag.appendChild(m);
-    marks.push([matchNo, m]);
-    pos = b;
+    for (const el of wrapTextRange(span, a, b, () => { const m = document.createElement('mark'); m.className = 'pdf-search-hit'; return m; })) {
+      marks.push([matchNo, el]);
+    }
   }
-  if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
-  span.textContent = '';
-  span.appendChild(frag);
   return marks;
 }
 
@@ -1722,21 +1852,68 @@ async function loadAnnotationsFromServer() {
 }
 
 // ---- Feature 6: GROBID fallback — extract refs from text layer ----
+// Author–year reference list: "Aditya, G., Pal, S., Saha, G.K., 2010. Title.
+// Journal 26, 535–539." / "Smith, J. A., & Jones, B. (2019). Title." — an
+// entry starts at "Surname, I." and its authors run up to the year.
+const _REF_SURNAME = String.raw`(?:(?:da|de|del|della|di|do|dos|du|van|von|der|den|ter|le|la|el)\s+)*[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'’\-]+`;
+const _REF_INITIALS = String.raw`(?:[A-ZÀ-Þ]\.\s?(?:-?\s?[A-ZÀ-Þ]\.\s?)*)`;
+const _refEntryRe = new RegExp(String.raw`(${_REF_SURNAME}),\s${_REF_INITIALS}(?:[^()]{0,600}?)(?:\(\s*((?:19|20)\d{2})[a-z]?\s*\)|,?\s((?:19|20)\d{2})[a-z]?\.|,\s(?:in\s+press|forthcoming)[.,])`, 'g');
+
+function parseAuthorYearRefs(refText) {
+  const starts = [];
+  let m;
+  _refEntryRe.lastIndex = 0;
+  while ((m = _refEntryRe.exec(refText))) starts.push({ i: m.index, end: m.index + m[0].length, year: m[2] || m[3] || null });
+  const out = [];
+  for (let k = 0; k < starts.length; k++) {
+    const st = starts[k];
+    const entry = refText.slice(st.i, k + 1 < starts.length ? starts[k + 1].i : Math.min(refText.length, st.end + 400)).trim();
+    const authorPart = refText.slice(st.i, st.end);
+    const authors = [];
+    const aRe = new RegExp(String.raw`(${_REF_SURNAME}),\s${_REF_INITIALS}`, 'g');
+    let a;
+    while ((a = aRe.exec(authorPart))) authors.push(a[1]);
+    const after = entry.slice(authorPart.length).replace(/^[\s.)]+/, '');
+    const title = (after.match(/^(.{10,300}?[.?!])\s/) || [null, after.slice(0, 160)])[1];
+    const doiMatch = entry.match(/10\.\d{4,9}\/[^\s,;]+/);
+    out.push({
+      number: out.length + 1,
+      title: (title || '').trim(),
+      authors,
+      year: st.year,
+      doi: doiMatch ? doiMatch[0].replace(/[.,)]+$/, '') : null,
+      raw: entry.slice(0, 500),
+      source: 'text_layer',
+    });
+  }
+  return out;
+}
+
 function extractRefsFromTextLayer() {
   const textBlocks = [];
   document.querySelectorAll('.pdf-page-wrap').forEach(wrap => {
     const spans = wrap.querySelectorAll('.pdf-text-layer span');
     spans.forEach(s => { if (s.textContent.trim()) textBlocks.push(s.textContent.trim()); });
   });
-  const fullText = textBlocks.join(' ');
+  // Rejoin words hyphenated at line ends ("Snod-" + "grass").
+  const fullText = textBlocks.join(' ').replace(/([a-zà-ÿ])- ([a-zà-ÿ])/g, '$1$2');
 
-  // Find reference section
-  const refSectionMatch = fullText.match(/(?:references|bibliography|works cited)\s*\n?([\s\S]{200,})/i);
-  const refText = refSectionMatch ? refSectionMatch[1] : fullText.slice(-Math.min(fullText.length, 6000));
+  // The reference section: the LAST "References" heading (a table of
+  // contents on page 1 also says "References").
+  let refStart = -1;
+  const headRe = /\b(?:references|bibliography|works cited|literature cited)\b/gi;
+  let h;
+  while ((h = headRe.exec(fullText))) refStart = h.index + h[0].length;
+  const refText = refStart >= 0 && fullText.length - refStart > 200
+    ? fullText.slice(refStart)
+    : fullText.slice(-Math.min(fullText.length, 6000));
 
-  // Match numbered references [1] Title... or 1. Title...
+  // Author–year list (common in ecology, social sciences, theses)…
+  const authorYear = parseAuthorYearRefs(refText);
+  // …or a numbered one: [1] Title… / 1. Title…
   const numbered = refText.match(/(?:\[\d{1,3}\]|\d{1,3}\.)[ \t]+.{20,200}/g) || [];
-  if (!numbered.length) return [];
+  if (authorYear.length >= 5 && authorYear.length >= numbered.length / 2) return authorYear;
+  if (!numbered.length) return authorYear;
 
   return numbered.slice(0, 60).map((raw, i) => {
     const numMatch = raw.match(/^[\[(\s]*(\d+)/);
@@ -2021,7 +2198,7 @@ async function extractPDFReferences(pdfUrl) {
     console.error('Reference extraction error:', e);
     // Fallback: extract references from rendered text layer
     refsDiv.innerHTML = '<p class="muted" style="font-size:.8rem;">Server extraction unavailable — trying text layer…</p>';
-    setTimeout(() => {
+    waitForTextLayers().then(() => {
       const fallback = extractRefsFromTextLayer();
       if (fallback.length) {
         extractedReferences = fallback;
@@ -2043,8 +2220,28 @@ async function extractPDFReferences(pdfUrl) {
       } else {
         refsDiv.innerHTML = '<p class="muted">No references found.</p>';
       }
-    }, 1500); // wait for text layers to finish rendering
+    });
   }
+}
+
+// Resolves once every page has its text layer (or is a scanned page with
+// none) — the reference list is on the LAST pages, which render last; a
+// fixed delay read only part of it on longer papers. Gives up after 30 s.
+function waitForTextLayers(maxMs = 30000) {
+  const t0 = Date.now();
+  return new Promise(resolve => {
+    const check = () => {
+      const wraps = Array.from(document.querySelectorAll('.pdf-page-wrap'));
+      const ready = wraps.length > 0 && wraps.every(w => {
+        const n = Number(w.getAttribute('data-page') || 0);
+        const layer = w.querySelector('.pdf-text-layer');
+        return _scannedPages.has(n) || (layer && layer.childElementCount > 0);
+      });
+      if (ready || Date.now() - t0 > maxMs) resolve();
+      else setTimeout(check, 300);
+    };
+    check();
+  });
 }
 
 function extractFiguresTablesFromText() {
@@ -2498,30 +2695,40 @@ function _wireCitationInfoButtons(popup, refNum, data) {
 // author+year text itself, so the popup (and specifically "not jumping
 // around the PDF") still works even with zero local reference data.
 async function resolveCitationByRawText(rawText) {
-  const t = String(rawText || '').trim();
-  const m = t.match(/([A-Za-zÀ-ÖØ-öø-ÿ'\-]+)[^0-9]*?\b((?:19|20)\d{2})([a-z])?\b/);
-  const surname = m ? m[1] : (t.match(/[A-Za-zÀ-ÖØ-öø-ÿ'\-]+/) || [])[0];
-  const year = m ? m[2] : null;
-  if (!surname) return null;
+  // rawText is a single citation, e.g. "Markwell and Fellows, 2008",
+  // "Colding et al., 2009", "Davies et al., 2008b".
+  const t = String(rawText || '').replace(/\s+/g, ' ').trim();
+  const ym = t.match(/\b((?:19|20)\d{2})([a-z])?\b/);
+  const year = ym ? ym[1] : null;
+  const names = t.slice(0, ym ? ym.index : t.length).replace(/[,(\s]+$/, '');
+  const nm = names.match(/^(.+?)(?:\s*et\s*al\.?|\s+(?:and|&)\s+(.+))?$/);
+  const first = nm ? nm[1].trim() : names;
+  const second = nm && nm[2] ? nm[2].trim() : null;
+  const k1 = _citeSurnameKey(first), k2 = second ? _citeSurnameKey(second) : null;
+  if (!k1) return null;
+  const firstKey = (w) => _citeSurnameKey(w.authorships?.[0]?.author?.display_name || '');
+  const hasSecond = (w) => !k2 || (w.authorships || []).slice(1).some(a => _citeSurnameKey(a.author?.display_name || '') === k2);
+  const fits = (w) => firstKey(w) === k1 && (!year || String(w.publication_year) === year) && hasSecond(w);
+
+  // 1) This paper's own reference list from OpenAlex — exactly what it cites.
+  const inList = openAlexRefsList.filter(fits);
+  if (inList.length === 1) return inList[0];
+
+  // 2) OpenAlex works by that author name (and year). Only a single clear
+  //    match counts — a common surname gives several, and showing a wrong
+  //    paper is worse than saying we couldn't tell.
   const fields = 'id,title,display_name,authorships,publication_year,doi,cited_by_count,abstract_inverted_index';
   try {
-    let url = `${location.origin}/api/openalex/works?search=${encodeURIComponent(surname)}&per-page=5&select=${fields}&mailto=scienceecosystem@icloud.com`;
-    if (year) url += `&filter=publication_year:${year}`;
-    const r = await fetch(url);
+    const filters = [`raw_author_name.search:${encodeURIComponent(first)}`];
+    if (k2) filters.push(`raw_author_name.search:${encodeURIComponent(second)}`);
+    if (year) filters.push(`publication_year:${year}`);
+    const r = await fetch(`${location.origin}/api/openalex/works?filter=${filters.join(',')}&per-page=25&select=${fields}&mailto=scienceecosystem@icloud.com`);
     if (!r.ok) return null;
     const d = await r.json();
-    const results = d.results || [];
-    if (!results.length) return null;
-    // Only trust a result whose actual first-author surname matches — a
-    // plain search= can rank a work that merely MENTIONS the surname in its
-    // title/abstract above (or instead of) any work actually written by
-    // that author. Falling back to results[0] when nothing matches would
-    // confidently show an unrelated paper's title/abstract rather than
-    // admitting the citation couldn't be identified — found live: a
-    // "Momot, 1995" citation with no matching OpenAlex author surname was
-    // resolving to an unrelated French mining-survey document.
-    const surnameLower = surname.toLowerCase();
-    return results.find(w => (w.authorships?.[0]?.author?.display_name || '').split(' ').pop().toLowerCase() === surnameLower) || null;
+    const hits = (d.results || []).filter(fits);
+    if (hits.length === 1) return hits[0];
+    if (hits.length > 1 && inList.length > 1) return inList[0];
+    return null;
   } catch (_e) {
     return null;
   }

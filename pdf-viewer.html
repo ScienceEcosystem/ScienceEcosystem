@@ -187,6 +187,16 @@
       padding: 0;
       margin: 0;
     }
+    /* In-text citations: one <mark> per citation inside the line's span */
+    .pdf-text-layer mark.citation-highlight {
+      position: static;
+      color: transparent;
+      background: transparent;
+      padding: 0;
+      margin: 0;
+    }
+    .pdf-text-layer mark.citation-highlight:hover { background: rgba(46, 127, 159, 0.14); }
+    .pdf-text-layer mark.citation-highlight.active { background: rgba(255, 235, 59, 0.6); }
     .pdf-text-layer mark.pdf-search-hit.current {
       background: rgba(255,120,0,.6);
       box-shadow: 0 0 0 1.5px #e67e22;

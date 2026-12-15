@@ -12,6 +12,53 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Citations in one group couldn't be opened separately (2026-12-15)
+      — user screenshot (Chester & Robson 2013, p. 71): clicking
+      "Markwell and Fellows, 2008" inside "(Gledhill et al., 2008;
+      Markwell and Fellows, 2008; Colding et al., …)" showed "Could not
+      identify this reference" with two lines of mixed citations.
+      Causes: (1) Elsevier puts ONE internal link over a whole citation
+      group (all pointing at the group's first reference), one rectangle
+      per printed line; the link layer took the text of every whole
+      line the rectangle touched and searched OpenAlex for the first
+      word. (2) The text-layer pass tagged whole spans (= printed lines)
+      with the first citation found. (3) The text-layer reference
+      fallback (used when GROBID is down — the public science-miner
+      instance; 502 locally) only knew numbered lists, read the table of
+      contents' "References" (page 1), and ran on a fixed 1.5 s timer
+      before the last pages (the reference list) had rendered.
+      NOW (scripts/pdf-reader.js): every author–year citation is its own
+      <mark class="citation-highlight"> inside the span, covering only
+      its words — in parentheses each "Name [et al. | and Name], year" is
+      separate (prefixes like "e.g.", "in Hong Kong:" skipped), year
+      lists split ("Vermonden et al., 2009, 2012" → 2 refs;
+      "2008a,b" → 2008a + 2008b), narrative "Lake (2011)" too; names
+      with hyphens/accents/particles ("da Silva", "Garcia-Gonzalez",
+      "Snod-/grass" across lines). Spans are joined with a space only on
+      a new line or a visible gap. Resolution: local map keyed by
+      accent-folded surname + year (+ a/b/c for same author-year, +
+      second author for two-author refs); otherwise live: this paper's
+      own OpenAlex reference list first, then OpenAlex works filtered by
+      raw_author_name (+ second author) + year — only a single clear
+      match is shown. A PDF link whose area holds citation marks is no
+      longer drawn (the marks take the clicks); other internal links
+      (figures, sections) still jump. Link text is now only the
+      characters under the link (textUnderRect, binary search on
+      character boxes; layout measured once per page). Reference
+      fallback: author–year lists ("Surname, I., …, 2010. Title." and
+      "(2010)."; "in press"), from the LAST References heading, once all
+      text layers exist (waitForTextLayers). Search marks and citation
+      marks nest (wrap/unwrap through text nodes).
+      Verified: this paper 514 citations, all resolved to its own list
+      (104 entries), each checked to point at the right first author +
+      year; Markwell & Fellows / Colding 2009 popups show the right
+      papers. Six other PDFs: PLOS/MDPI numbered [12], [15–18] still
+      resolve; STOTEN 73/76, Fisheries Research 91/97, Frontiers 86/103
+      local; 38-page MDPI (672 links) ready in 3.4 s; search tests still
+      pass. KNOWN GAP: reference lists in "First Last, First Last. 2018."
+      form (ACL/NeurIPS, e.g. BERT) aren't parsed by the fallback — those
+      citations resolve live only.
+
 - [x] PDF reader search highlighted whole lines, past the column
       (2026-12-15) — user screenshot: "invasive species" lit up the whole
       line, and the box ran into the next column. Two causes:
