@@ -10,6 +10,18 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Hovering an author's name on a paper page showed nothing
+      (2026-12-17) — user: journal and institution names show a preview
+      card, author names don't. The author preview (scripts/paper.js
+      fetchPreview) asked OpenAlex for select=…last_known_institution…;
+      OpenAlex removed that field (now last_known_institutions, a list)
+      and answers 400 to a select naming it → fetch failed → card hidden
+      silently. Now selects last_known_institutions and shows up to two
+      (" · "). profile.js / search.js already read the new field.
+      Verified in Chrome on W3103727569: author card shows name,
+      Utrecht University · NIOZ, works, citations, ORCID; institution and
+      journal cards unchanged. paper.js → v7.6, service worker → se-v34.
+
 - [x] "Saved ✓" leads to the library entry + a paper in several folders
       from the card (2026-12-16) — user screenshot (search card for Lodge
       et al. 1998, "Saved ✓" greyed out): wanted to jump from there to

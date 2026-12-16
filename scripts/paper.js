@@ -3043,7 +3043,9 @@
 
     function renderAuthor(data){
       var name = data.display_name || "Unknown";
-      var aff  = (data.last_known_institution && data.last_known_institution.display_name) || null;
+      // OpenAlex: last_known_institutions (a list); the old singular field is gone.
+      var lkis = Array.isArray(data.last_known_institutions) ? data.last_known_institutions : [];
+      var aff  = lkis.map(function(i){ return i && i.display_name; }).filter(Boolean).slice(0, 2).join(" · ") || null;
       var works = fmt(data.works_count);
       var cites = fmt(data.cited_by_count);
       var orcid = data.orcid ? data.orcid.replace("https://orcid.org/","") : null;
@@ -3095,7 +3097,7 @@
       var url;
       var mailto = "mailto=scienceecosystem@icloud.com";
       if (type === "author")      url = API + "/authors/" + encodeURIComponent(id)
-        + "?"+mailto+"&select=display_name,last_known_institution,works_count,cited_by_count,orcid";
+        + "?"+mailto+"&select=display_name,last_known_institutions,works_count,cited_by_count,orcid";
       else if (type === "institution") url = API + "/institutions/" + encodeURIComponent(id)
         + "?"+mailto+"&select=display_name,country_code,type,works_count,cited_by_count,homepage_url";
       else if (type === "journal") url = API + "/sources/" + encodeURIComponent(id)
