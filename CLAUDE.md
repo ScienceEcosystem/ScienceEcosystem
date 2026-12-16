@@ -10,6 +10,35 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] "Saved ✓" leads to the library entry + a paper in several folders
+      from the card (2026-12-16) — user screenshot (search card for Lodge
+      et al. 1998, "Saved ✓" greyed out): wanted to jump from there to
+      that exact library entry, and to put a paper in 2+ folders without
+      going to the library (the save menu took one folder, once).
+      Saved button is now clickable, "Saved ✓ ▾" (scripts/library.js
+      markSavedButton, used by components.js too), and opens a menu:
+      "Open in library →" (library.html?item=<library item id>) and every
+      folder with a checkbox — tick/untick adds/removes at once (toast),
+      "New folder…" creates + ticks it; parents of ticked folders start
+      open; folders shared with you as viewer are greyed out; A–Z.
+      Picking a folder in the not-yet-saved menu saves, then shows this
+      menu with that folder ticked. Same on paper pages (header button).
+      SE_LIB's cache now maps OpenAlex id / DOI → the library item id
+      (a paper saved as "doi:…" is found from a card with W…), new
+      itemIdFor/collectionsOfItem/addToCollection/removeFromCollection;
+      savePaper returns the item id. NEW GET /api/library/item-
+      collections?id= (owned + joined shared folders, not deleted).
+      library-page.js openItemFromUrl(): ?item= matches id, OpenAlex id
+      or DOI → All items (Trash if trashed), row selected + scrolled to,
+      Info opened. Verified in Chrome with a disposable dev-branch user
+      (3 folders, 61 items): card → menu shows Freshwater ticked under
+      Invasions; tick Thesis, untick Freshwater, new "Reading group" →
+      DB matches; Open in library → the entry selected + in view + Info;
+      unsaved paper → Thesis → menu → tick Reading group; paper page
+      header same; no page errors. Local dev: node_modules needed the
+      clean reinstall again after the folder rename (Education:work →
+      Education_work). service worker → se-v33.
+
 - [x] Library item fields = Zotero's (2026-12-15) — user's note: "many
       things are still missing like pages of a book or location. do
       exactly as zotero does". Before: 15 types with 0–4 fields each, no

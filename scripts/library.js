@@ -1,5 +1,5 @@
 // scripts/library.js
-let SE_LIB_MAP = null; // { [paperId: string]: true }
+let SE_LIB_MAP = null; // { [paperId | openalex id | "doi:…" | doi]: library item id }
 
 function normalizeDoi(raw){
   if (!raw) return "";
@@ -33,12 +33,14 @@ async function loadLibraryOnce() {
     SE_LIB_MAP = Object.create(null);
     for (const it of items) {
       if (!it) continue;
-      if (it.id) SE_LIB_MAP[String(it.id)] = true;
-      if (it.openalex_id) SE_LIB_MAP[String(it.openalex_id)] = true;
-      const doi = normalizeDoi(it.doi);
+      if (!it.id) continue;
+      const itemId = String(it.id);
+      SE_LIB_MAP[itemId] = itemId;
+      if (it.openalex_id) SE_LIB_MAP[String(it.openalex_id)] = itemId;
+      const doi = normalizeDoi(it.doi).toLowerCase();
       if (doi) {
-        SE_LIB_MAP["doi:" + doi] = true;
-        SE_LIB_MAP[doi] = true;
+        SE_LIB_MAP["doi:" + doi] = itemId;
+        SE_LIB_MAP[doi] = itemId;
       }
     }
   } catch (e) {
@@ -49,15 +51,36 @@ async function loadLibraryOnce() {
   return SE_LIB_MAP;
 }
 
-function isSaved(id) {
-  return !!(SE_LIB_MAP && SE_LIB_MAP[String(id)]);
+function lookupKey(id) {
+  const k = String(id || "");
+  return /^doi:/i.test(k) ? "doi:" + normalizeDoi(k).toLowerCase() : k;
 }
 
+function isSaved(id) {
+  return !!(SE_LIB_MAP && SE_LIB_MAP[lookupKey(id)]);
+}
+
+// The library item id a paper is saved under (search results use OpenAlex
+// ids, the library may hold the same paper under a "doi:…" id), or null.
+function itemIdFor(id, doi) {
+  if (!SE_LIB_MAP) return null;
+  const byId = id ? SE_LIB_MAP[lookupKey(id)] : null;
+  if (byId) return String(byId);
+  const d = normalizeDoi(doi).toLowerCase();
+  return d ? (SE_LIB_MAP["doi:" + d] ? String(SE_LIB_MAP["doi:" + d]) : null) : null;
+}
+
+// Saved stays clickable: it opens the menu with "Open in library" and the
+// folder checkboxes (scripts/components.js).
 function markSavedButton(btn) {
   if (!btn) return;
-  btn.textContent = "Saved";
+  btn.textContent = "Saved ✓ ▾";
   btn.classList.add("btn-success");
-  btn.disabled = true;
+  btn.disabled = false;
+  btn.setAttribute("data-saved", "1");
+  btn.setAttribute("aria-haspopup", "dialog");
+  btn.setAttribute("aria-label", "In your library: open it or choose folders");
+  btn.title = "In your library: open it or choose folders";
 }
 
 let SE_COLLECTIONS_CACHE = null; // null = not fetched, [] = fetched but empty/not-signed-in
@@ -85,7 +108,24 @@ async function createCollection(name, parentId) {
 
 // Ensure we always attach the helpers onto SE_LIB (even if it existed already)
 (globalThis.SE_LIB ??= {});
-Object.assign(globalThis.SE_LIB, { loadLibraryOnce, isSaved, markSavedButton, loadCollectionsOnce, createCollection });
+// Folders this library item is in (ids), and adding/removing it.
+async function collectionsOfItem(itemId) {
+  const r = await seApi("/api/library/item-collections?id=" + encodeURIComponent(itemId));
+  return (r?.collection_ids || []).map(Number);
+}
+async function addToCollection(collectionId, itemId) {
+  await seApi(`/api/collections/${encodeURIComponent(collectionId)}/items`, {
+    method: "POST", body: JSON.stringify({ id: String(itemId) }),
+  });
+}
+async function removeFromCollection(collectionId, itemId) {
+  await seApi(`/api/collections/${encodeURIComponent(collectionId)}/items/${encodeURIComponent(itemId)}`, { method: "DELETE" });
+}
+
+Object.assign(globalThis.SE_LIB, {
+  loadLibraryOnce, isSaved, itemIdFor, markSavedButton, loadCollectionsOnce, createCollection,
+  collectionsOfItem, addToCollection, removeFromCollection,
+});
 
 // After saving, sync any PDF annotations that were made before the paper was in the library
 async function syncLocalAnnotationsForPaper(paperId, pdfUrl) {
@@ -143,17 +183,16 @@ globalThis.savePaper = async function savePaper(paper, btnEl, collectionId) {
     const savedId = result?.existing_id ? String(result.existing_id) : String(paper.id);
     // Update local cache + UI
     (SE_LIB_MAP ??= Object.create(null));
-    SE_LIB_MAP[savedId] = true;
-    SE_LIB_MAP[String(paper.id)] = true;
+    SE_LIB_MAP[savedId] = savedId;
+    SE_LIB_MAP[lookupKey(paper.id)] = savedId;
+    const savedDoi = normalizeDoi(paper.doi).toLowerCase();
+    if (savedDoi) { SE_LIB_MAP["doi:" + savedDoi] = savedId; SE_LIB_MAP[savedDoi] = savedId; }
     if (btnEl) markSavedButton(btnEl);
 
     let folderName = null;
     if (collectionId) {
       try {
-        await seApi(`/api/collections/${encodeURIComponent(collectionId)}/items`, {
-          method: "POST",
-          body: JSON.stringify({ id: savedId }),
-        });
+        await addToCollection(collectionId, savedId);
         folderName = (SE_COLLECTIONS_CACHE || []).find(c => String(c.id) === String(collectionId))?.name || null;
       } catch (_) {}
     }
@@ -172,6 +211,7 @@ globalThis.savePaper = async function savePaper(paper, btnEl, collectionId) {
     // Sync any PDF annotations that were made before this paper was saved
     const pdfUrl = paper.pdfUrl || null;
     syncLocalAnnotationsForPaper(savedId, pdfUrl).catch(() => {});
+    return savedId;
   } catch (e) {
     const msg = String(e?.message || "");
     if (msg.includes("Not signed in")) {

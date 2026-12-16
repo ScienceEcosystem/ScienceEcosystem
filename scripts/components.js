@@ -294,12 +294,12 @@
   }
 
   // ---------- Save-to-folder popover ----------
-  // Lets a signed-in user file a paper straight into a library folder at
-  // save time, instead of always landing "unfiled" and having to go to the
-  // library page afterward to sort it. Single reusable element appended to
-  // <body> (not per-card) since the Save button
-  // shows up on plain paper.js pages too, which don't have a per-card
-  // popover placeholder to hook into.
+  // One reusable element appended to <body> (the Save button also shows up
+  // on paper.js's header, which has no per-card placeholder).
+  //  - Not saved yet: "Save to Library (no folder)", or pick a folder.
+  //  - Saved: "Open in library →" (library.html?item=…, opens that exact
+  //    entry) and every folder with a checkbox, so a paper can be in several
+  //    folders without going to the library page.
   var _saveFolderPopover = null;
   var _saveFolderOpener = null;
 
@@ -308,120 +308,95 @@
     if (_saveFolderOpener) { _saveFolderOpener.setAttribute("aria-expanded","false"); _saveFolderOpener = null; }
   }
 
-  async function openSaveFolderPopover(btn, paper){
-    closeSaveFolderPopover();
-
-    // Only worth the extra click if we can positively confirm the user is
-    // signed in — otherwise fall straight back to the original one-click
-    // save (which already handles prompting for sign-in on its own).
-    var signedIn = false;
-    try { signedIn = !!(await globalThis.SE_SESSION_PROMISE); } catch(_){}
-    if (!signedIn || !globalThis.SE_LIB?.loadCollectionsOnce) {
-      globalThis.savePaper(paper, btn);
-      return;
-    }
-
-    var collections = await globalThis.SE_LIB.loadCollectionsOnce();
-
+  function popoverShell(label){
     var pop = document.createElement("div");
     pop.className = "save-folder-popover";
     pop.setAttribute("role","dialog");
-    pop.setAttribute("aria-label","Save to folder");
+    pop.setAttribute("aria-label", label);
     pop.tabIndex = -1;
     Object.assign(pop.style, {
       position:"fixed", zIndex:"9999", background:"#fff", border:"1px solid #e5e7eb",
       borderRadius:"10px", boxShadow:"0 8px 24px rgba(0,0,0,.18)", padding:"6px",
-      minWidth:"220px", maxWidth:"280px", maxHeight:"320px", overflowY:"auto", fontSize:".85rem"
+      minWidth:"220px", maxWidth:"300px", maxHeight:"360px", overflowY:"auto", fontSize:".85rem"
     });
+    return pop;
+  }
+  function popDivider(){
+    var d = document.createElement("div");
+    Object.assign(d.style, { borderTop:"1px solid #f1f5f9", margin:"4px 2px" });
+    return d;
+  }
+  function popOptionRow(label, onClick){
+    var row = document.createElement("button");
+    row.type = "button";
+    row.textContent = label;
+    Object.assign(row.style, {
+      display:"block", width:"100%", textAlign:"left", padding:"7px 10px",
+      border:"none", background:"none", borderRadius:"6px", cursor:"pointer",
+      font:"inherit", color:"#1f2937"
+    });
+    row.addEventListener("mouseenter", function(){ row.style.background = "#f1f5f9"; });
+    row.addEventListener("mouseleave", function(){ row.style.background = "none"; });
+    row.addEventListener("click", onClick);
+    return row;
+  }
 
-    function divider(){
-      var d = document.createElement("div");
-      Object.assign(d.style, { borderTop:"1px solid #f1f5f9", margin:"4px 2px" });
-      return d;
-    }
-    function optionRow(label, onClick){
-      var row = document.createElement("button");
-      row.type = "button";
-      row.textContent = label;
-      Object.assign(row.style, {
-        display:"block", width:"100%", textAlign:"left", padding:"7px 10px",
-        border:"none", background:"none", borderRadius:"6px", cursor:"pointer",
-        font:"inherit", color:"#1f2937"
-      });
-      row.addEventListener("mouseenter", function(){ row.style.background = "#f1f5f9"; });
-      row.addEventListener("mouseleave", function(){ row.style.background = "none"; });
-      row.addEventListener("click", onClick);
-      return row;
-    }
+  // Collapsible folder tree: every folder starts closed; a chevron opens
+  // just that branch. makeEntry(c, depth) returns the folder's own control.
+  // `openIds` = folders to open from the start (parents of ticked folders).
+  function addFolderTree(collections, container, makeEntry, openIds){
+    var byParent = new Map();
+    collections.slice().sort(function(a, b){
+      return String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base" });
+    }).forEach(function(c){
+      var k = c && c.parent_id != null ? String(c.parent_id) : "root";
+      if (!byParent.has(k)) byParent.set(k, []);
+      byParent.get(k).push(c);
+    });
+    (function addBranch(parentKey, depth, box){
+      (byParent.get(parentKey) || []).forEach(function(c){
+        var hasChildren = byParent.has(String(c.id));
+        var row = document.createElement("div");
+        Object.assign(row.style, { display:"flex", alignItems:"stretch" });
 
-    pop.appendChild(optionRow("Save to Library (no folder)", function(){
-      closeSaveFolderPopover();
-      globalThis.savePaper(paper, btn);
-    }));
-
-    if (collections.length){
-      pop.appendChild(divider());
-      // Render as a real collapsible folder tree, not a flat alphabetical
-      // list or an always-expanded indented one — with many nested
-      // subfolders, showing everything open at once is as hard to scan as
-      // a flat list. Every folder starts closed; a chevron expands just
-      // that branch, and clicking the folder's name selects it.
-      var byParent = new Map();
-      collections.forEach(function(c){
-        var k = c && c.parent_id != null ? String(c.parent_id) : "root";
-        if (!byParent.has(k)) byParent.set(k, []);
-        byParent.get(k).push(c);
-      });
-      (function addBranch(parentKey, depth, container){
-        (byParent.get(parentKey) || []).forEach(function(c){
-          var hasChildren = byParent.has(String(c.id));
-          var row = document.createElement("div");
-          Object.assign(row.style, { display:"flex", alignItems:"stretch" });
-
-          var toggle = document.createElement("button");
-          toggle.type = "button";
-          toggle.textContent = hasChildren ? "▸" : "";
-          toggle.setAttribute("aria-label", hasChildren ? "Expand "+c.name : "");
-          toggle.disabled = !hasChildren;
-          Object.assign(toggle.style, {
-            width:"20px", flex:"0 0 20px", border:"none", background:"none",
-            cursor: hasChildren ? "pointer" : "default", color:"#64748b",
-            fontSize:".7rem", padding:"0", textAlign:"center"
-          });
-
-          var nameBtn = optionRow(c.name, function(){
-            closeSaveFolderPopover();
-            globalThis.savePaper(paper, btn, c.id);
-          });
-          nameBtn.style.flex = "1 1 auto";
-          nameBtn.style.paddingLeft = (depth > 0 ? 4 : 10) + "px";
-
-          row.appendChild(toggle);
-          row.appendChild(nameBtn);
-          if (depth > 0) row.style.marginLeft = (depth * 16) + "px";
-          container.appendChild(row);
-
-          if (hasChildren){
-            var childWrap = document.createElement("div");
-            childWrap.hidden = true;
-            container.appendChild(childWrap);
-            toggle.addEventListener("click", function(){
-              var open = childWrap.hidden;
-              childWrap.hidden = !open;
-              toggle.textContent = open ? "▾" : "▸";
-              toggle.setAttribute("aria-label", (open ? "Collapse " : "Expand ") + c.name);
-              if (open && !childWrap.childElementCount){
-                addBranch(String(c.id), depth + 1, childWrap);
-              }
-            });
-          }
+        var toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.textContent = hasChildren ? "▸" : "";
+        toggle.setAttribute("aria-label", hasChildren ? "Expand "+c.name : "");
+        toggle.disabled = !hasChildren;
+        Object.assign(toggle.style, {
+          width:"20px", flex:"0 0 20px", border:"none", background:"none",
+          cursor: hasChildren ? "pointer" : "default", color:"#64748b",
+          fontSize:".7rem", padding:"0", textAlign:"center"
         });
-      })("root", 0, pop);
-    }
 
-    pop.appendChild(divider());
-    var newRow = document.createElement("div");
-    newRow.style.padding = "6px 8px";
+        var entry = makeEntry(c, depth);
+        entry.style.flex = "1 1 auto";
+        row.appendChild(toggle);
+        row.appendChild(entry);
+        if (depth > 0) row.style.marginLeft = (depth * 16) + "px";
+        box.appendChild(row);
+
+        if (hasChildren){
+          var childWrap = document.createElement("div");
+          childWrap.hidden = true;
+          box.appendChild(childWrap);
+          var setOpen = function(open){
+            childWrap.hidden = !open;
+            toggle.textContent = open ? "▾" : "▸";
+            toggle.setAttribute("aria-label", (open ? "Collapse " : "Expand ") + c.name);
+            if (open && !childWrap.childElementCount) addBranch(String(c.id), depth + 1, childWrap);
+          };
+          toggle.addEventListener("click", function(){ setOpen(childWrap.hidden); });
+          if (openIds && openIds.has(String(c.id))) setOpen(true);
+        }
+      });
+    })("root", 0, container);
+  }
+
+  function newFolderInput(onName){
+    var wrap = document.createElement("div");
+    wrap.style.padding = "6px 8px";
     var input = document.createElement("input");
     input.type = "text";
     input.placeholder = "New folder…";
@@ -437,21 +412,21 @@
       input.disabled = true;
       try {
         var col = await globalThis.SE_LIB.createCollection(name);
-        closeSaveFolderPopover();
-        globalThis.savePaper(paper, btn, col.id);
+        await onName(col);
       } catch(err){
         input.disabled = false;
         alert("Could not create folder: " + (err && err.message || ""));
       }
     });
-    newRow.appendChild(input);
-    pop.appendChild(newRow);
+    wrap.appendChild(input);
+    return { wrap: wrap, input: input };
+  }
 
+  function showPopover(pop, btn, focusEl){
     document.body.appendChild(pop);
     _saveFolderPopover = pop;
     _saveFolderOpener = btn;
     btn.setAttribute("aria-expanded","true");
-
     var r = btn.getBoundingClientRect();
     requestAnimationFrame(function(){
       var pw = pop.offsetWidth, ph = pop.offsetHeight;
@@ -460,16 +435,177 @@
       if (top + ph > window.innerHeight - 8) top = r.top - ph - 6;
       pop.style.left = Math.max(8, left) + "px";
       pop.style.top = Math.max(8, top) + "px";
-      input.focus();
+      if (focusEl) focusEl.focus(); else pop.focus();
     });
+  }
+
+  async function sessionAndFolders(){
+    var signedIn = false;
+    try { signedIn = !!(await globalThis.SE_SESSION_PROMISE); } catch(_){}
+    if (!signedIn || !globalThis.SE_LIB?.loadCollectionsOnce) return null;
+    return await globalThis.SE_LIB.loadCollectionsOnce();
+  }
+
+  async function openSaveFolderPopover(btn, paper){
+    closeSaveFolderPopover();
+
+    // Only worth the extra click if we can positively confirm the user is
+    // signed in — otherwise fall straight back to the original one-click
+    // save (which already handles prompting for sign-in on its own).
+    var collections = await sessionAndFolders();
+    if (!collections) {
+      globalThis.savePaper(paper, btn);
+      return;
+    }
+
+    var pop = popoverShell("Save to folder");
+    pop.appendChild(popOptionRow("Save to Library (no folder)", function(){
+      closeSaveFolderPopover();
+      globalThis.savePaper(paper, btn);
+    }));
+
+    // Picking a folder saves into it, then shows the "Saved" menu with that
+    // folder ticked, so more folders can be ticked right away.
+    async function saveInto(col){
+      closeSaveFolderPopover();
+      var savedId = await globalThis.savePaper(paper, btn, col.id);
+      if (savedId) openSavedPopover(btn, paper, savedId);
+    }
+
+    var writable = collections.filter(function(c){ return c.role !== "viewer"; });
+    if (writable.length){
+      pop.appendChild(popDivider());
+      addFolderTree(writable, pop, function(c, depth){
+        var b = popOptionRow(c.name, function(){ saveInto(c); });
+        b.style.paddingLeft = (depth > 0 ? 4 : 10) + "px";
+        return b;
+      });
+    }
+
+    pop.appendChild(popDivider());
+    var nf = newFolderInput(saveInto);
+    pop.appendChild(nf.wrap);
+    showPopover(pop, btn, nf.input);
+  }
+
+  async function openSavedPopover(btn, paper, knownItemId){
+    closeSaveFolderPopover();
+    var lib = globalThis.SE_LIB || {};
+    var itemId = knownItemId || (lib.itemIdFor ? lib.itemIdFor(paper.id, paper.doi) : null) || String(paper.id);
+    var collections = await sessionAndFolders();
+
+    var pop = popoverShell("In your library");
+    var open = document.createElement("a");
+    open.href = "library.html?item=" + encodeURIComponent(itemId);
+    open.textContent = "Open in library →";
+    Object.assign(open.style, {
+      display:"block", padding:"7px 10px", borderRadius:"6px", fontWeight:"600",
+      color:"#1d4ed8", textDecoration:"none"
+    });
+    open.addEventListener("mouseenter", function(){ open.style.background = "#f1f5f9"; });
+    open.addEventListener("mouseleave", function(){ open.style.background = "none"; });
+    pop.appendChild(open);
+
+    if (!collections) { showPopover(pop, btn, open); return; }
+
+    var inFolders = new Set();
+    try { (await lib.collectionsOfItem(itemId)).forEach(function(id){ inFolders.add(String(id)); }); } catch(_){}
+
+    pop.appendChild(popDivider());
+    var head = document.createElement("div");
+    head.textContent = "Folders";
+    Object.assign(head.style, { padding:"4px 10px 2px", color:"#64748b", fontSize:".75rem", fontWeight:"600", textTransform:"uppercase", letterSpacing:".03em" });
+    pop.appendChild(head);
+
+    var list = document.createElement("div");
+    pop.appendChild(list);
+
+    function folderName(id){
+      var c = collections.find(function(x){ return String(x.id) === String(id); });
+      return c ? c.name : "folder";
+    }
+    function toast(msg){
+      var el = document.createElement("div");
+      el.textContent = msg;
+      el.setAttribute("role","status");
+      Object.assign(el.style, { position:"fixed", bottom:"1.25rem", right:"1.25rem", background:"#15803d", color:"#fff", padding:".6rem 1rem", borderRadius:"8px", fontSize:".9rem", zIndex:"10000", boxShadow:"0 4px 12px rgba(0,0,0,.2)" });
+      document.body.appendChild(el);
+      setTimeout(function(){ el.remove(); }, 2200);
+    }
+
+    // Parents of ticked folders start open, so you can see where it is.
+    var openIds = new Set();
+    var parentOf = new Map(collections.map(function(c){ return [String(c.id), c.parent_id != null ? String(c.parent_id) : null]; }));
+    inFolders.forEach(function(id){
+      var p = parentOf.get(id);
+      while (p) { openIds.add(p); p = parentOf.get(p); }
+    });
+
+    function render(){
+      list.innerHTML = "";
+      if (!collections.length){
+        var none = document.createElement("div");
+        none.className = "muted";
+        none.textContent = "No folders yet.";
+        none.style.padding = "4px 10px";
+        list.appendChild(none);
+        return;
+      }
+      addFolderTree(collections, list, function(c){
+        var label = document.createElement("label");
+        Object.assign(label.style, {
+          display:"flex", alignItems:"center", gap:"8px", padding:"6px 8px 6px 4px",
+          borderRadius:"6px", cursor:"pointer", color:"#1f2937"
+        });
+        var cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = inFolders.has(String(c.id));
+        var viewer = c.role === "viewer";
+        cb.disabled = viewer;
+        if (viewer) { label.title = "Shared with you as viewer: you can't add items here"; label.style.cursor = "default"; label.style.color = "#94a3b8"; }
+        var span = document.createElement("span");
+        span.textContent = c.name;
+        label.appendChild(cb);
+        label.appendChild(span);
+        label.addEventListener("mouseenter", function(){ if (!viewer) label.style.background = "#f1f5f9"; });
+        label.addEventListener("mouseleave", function(){ label.style.background = "none"; });
+        cb.addEventListener("change", async function(){
+          var want = cb.checked;
+          cb.disabled = true;
+          try {
+            if (want) { await lib.addToCollection(c.id, itemId); inFolders.add(String(c.id)); toast('Added to "' + c.name + '"'); }
+            else { await lib.removeFromCollection(c.id, itemId); inFolders.delete(String(c.id)); toast('Removed from "' + c.name + '"'); }
+          } catch(err){
+            cb.checked = !want;
+            alert("Could not update the folder: " + (err && err.message || ""));
+          }
+          cb.disabled = false;
+        });
+        return label;
+      }, openIds);
+    }
+    render();
+
+    pop.appendChild(popDivider());
+    var nf = newFolderInput(async function(col){
+      await lib.addToCollection(col.id, itemId);
+      inFolders.add(String(col.id));
+      collections = await lib.loadCollectionsOnce();
+      nf.input.value = "";
+      nf.input.disabled = false;
+      render();
+      toast('Added to "' + folderName(col.id) + '"');
+    });
+    pop.appendChild(nf.wrap);
+    showPopover(pop, btn, open);
   }
 
   // ---------- Add-to-Library helpers ----------
   function markSavedButton(btn){
     if (!btn) return;
+    if (globalThis.SE_LIB?.markSavedButton) { globalThis.SE_LIB.markSavedButton(btn); return; }
     btn.textContent = "Saved ✓";
     btn.classList.add("btn-success");
-    btn.disabled = true;
   }
 
   // ---------- Enhance after insertion ----------
@@ -554,10 +690,13 @@
       var doi = card?.getAttribute("data-doi");
       if (globalThis.SE_LIB?.isSaved?.(id) || (doi && globalThis.SE_LIB?.isSaved?.("doi:" + doi))) {
         markSavedButton(btn);
+        if (_saveFolderOpener === btn) { closeSaveFolderPopover(); return; }
+        openSavedPopover(btn, { id, title, doi });
         return;
       }
 
       if (typeof globalThis.savePaper === "function") {
+        if (_saveFolderOpener === btn) { closeSaveFolderPopover(); return; }
         openSaveFolderPopover(btn, { id, title, doi });
       } else {
         console.warn("savePaper() missing. Include scripts/library.js first.");

@@ -274,7 +274,28 @@
     bindUI();
     initResizers();
     initCollapsibleSections();
+    await openItemFromUrl();
   });
+
+  // library.html?item=<id> (from "Saved ✓ → Open in library" on paper
+  // cards): show All items (or Trash), select that entry, scroll to it and
+  // open its Info. Also matches the OpenAlex id or DOI the card knew.
+  async function openItemFromUrl(){
+    const want=new URL(location.href).searchParams.get("item");
+    if(!want) return;
+    const norm=v=>String(v||"").toLowerCase().replace(/^doi:/,"").replace(/^https?:\/\/(dx\.)?doi\.org\//,"").replace(/^https?:\/\/openalex\.org\//,"");
+    const w=norm(want);
+    const item=items.find(it=>String(it.id)===want)
+      || items.find(it=>norm(it.id)===w || (it.openalex_id && norm(it.openalex_id)===w) || (it.doi && norm(it.doi)===w));
+    if(!item){ toast("That paper isn't in your library any more."); return; }
+    const id=String(item.id);
+    currentCollectionId = item.deleted_at ? "__trash__" : null;
+    selectedIds=new Set([id]); lastClickId=id; currentSelection=id;
+    renderTree(); renderTable();
+    const row=[...$$("#itemsTbody tr")].find(r=>r.getAttribute("data-id")===id);
+    if(row){ row.classList.add("selected"); row.scrollIntoView({block:"center"}); }
+    await renderInspector(id);
+  }
 
   // Tags/Zotero sidebar sections start closed (just a header + arrow) so they
   // don't crowd out Collections, which stays open. State persists per-browser.

@@ -7454,6 +7454,25 @@ app.delete("/api/collections/:id/members/:orcid", async (req, res) => {
    NEW: Library full + membership
 ----------------------------*/
 // --- replace the whole /api/library/full handler with this ---
+// Which folders one library item is in — for the "Saved ✓" menu on paper
+// cards (tick/untick folders without opening the library). Owned folders and
+// shared folders the user has joined, whoever added the item there.
+app.get("/api/library/item-collections", async (req, res) => {
+  const sess = await requireAuth(req, res); if (!sess) return;
+  const id = String(req.query.id || "").trim();
+  if (!id) return res.status(400).json({ error: "id required" });
+  const { rows } = await pool.query(
+    `SELECT DISTINCT ci.collection_id
+     FROM collection_items ci
+     JOIN collections c ON c.id = ci.collection_id AND c.deleted_at IS NULL
+     LEFT JOIN collection_members cm
+       ON cm.collection_id = c.id AND cm.orcid = $1 AND cm.accepted_at IS NOT NULL
+     WHERE ci.paper_id = $2 AND (c.orcid = $1 OR cm.orcid = $1)`,
+    [sess.orcid, id]
+  );
+  res.json({ collection_ids: rows.map(r => Number(r.collection_id)) });
+});
+
 app.get("/api/library/full", async (req, res) => {
   const sess = await requireAuth(req, res); if (!sess) return;
 
