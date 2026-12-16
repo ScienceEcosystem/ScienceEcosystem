@@ -5,3 +5,6 @@ extension_v*.zip
 scimagojr*.csv
 scimagojr*.xls
 .data/
+
+# Private bookkeeping notes (SERVICES.local.md)
+*.local.md
