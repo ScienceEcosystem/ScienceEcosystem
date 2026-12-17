@@ -10,6 +10,29 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Search Console: sitemap URLs ≠ canonical (2026-12-17) — user
+      screenshot of Page indexing: 32 indexed, 1.12K not (554 Crawled –
+      currently not indexed, 502 Discovered – currently not indexed, 52
+      Alternate page with proper canonical tag, 6 Server error 5xx, 3
+      redirect, 2 noindex, 2 duplicate without canonical, 1 robots.txt).
+      Google now reads the sitemap (≈1.15K pages known; was ~9).
+      Found: 109 of the 520 sitemap paper URLs weren't the page's own
+      canonical — DOIs with capitals (canonical is OpenAlex's lowercase
+      DOI), W ids of works that have a DOI (canonical = doi: form), one
+      garbage id ("10.15663/ERI.Report.169 ISSN … (Online)"); 6 pairs led
+      to the same paper; 1 gone (404). Fix: every sitemap paper URL set to
+      the canonical the live page itself gives (fetched all 520), dead +
+      duplicate entries dropped — in place, 537 → 530 URLs.
+      scripts/generate-sitemap.js now writes doi: ids lowercased and
+      de-duplicated (W ids still need a lookup to become the DOI form).
+      5xx: most likely the out-of-memory restarts (fixed same day).
+      OPEN, the bigger one: topic / journal / profile / institute pages
+      reach Google through links with an identical title ("Topic |
+      ScienceEcosystem"), no description, no canonical and ~60–130 words
+      of menus until JavaScript runs — same problem paper pages had before
+      2026-12-12; likely much of "Crawled – currently not indexed". Fix =
+      server-side title/description/canonical/summary like paper pages.
+
 - [x] Server out of memory, restarting every 15–30 min (2026-12-17) —
       Render emailed "exceeded its memory limit". Events: 16 crashes since
       2026-12-16 05:00 UTC (oomKilled 512Mi / exit 134 = "JavaScript heap

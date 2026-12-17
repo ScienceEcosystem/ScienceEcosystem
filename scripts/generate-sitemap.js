@@ -40,9 +40,18 @@ async function fetchDbUrls(domain) {
     const isResolvableAuthorId = (id) => /^A\d+$/.test(id);
 
     const urls = [];
+    const seenPapers = new Set();
     for (const row of papers.rows) {
       if (!row.id || !isResolvableWorkId(row.id)) continue;
-      urls.push({ loc: `${domain}paper.html?id=${encodeURIComponent(row.id)}` });
+      // Same form as the page's canonical link (server/index.js): DOIs are
+      // case-insensitive and OpenAlex gives them lowercase, so a sitemap URL
+      // with capitals was only an "alternate" of the canonical one to Google.
+      // (W ids of works that have a DOI still canonicalise to the DOI form.)
+      let id = String(row.id).trim();
+      if (/^doi:/i.test(id) || /^10\.\d{4,9}\//.test(id)) id = "doi:" + id.replace(/^doi:\s*/i, "").toLowerCase();
+      if (seenPapers.has(id)) continue;
+      seenPapers.add(id);
+      urls.push({ loc: `${domain}paper.html?id=${encodeURIComponent(id)}` });
     }
     for (const row of profiles.rows) {
       if (!row.openalex_author_id || !isResolvableAuthorId(row.openalex_author_id)) continue;
