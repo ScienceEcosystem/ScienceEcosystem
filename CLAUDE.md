@@ -21,6 +21,11 @@ BUGS / QUICK FIXES
       Verified desktop + 390px: all four closed with counts, References
       opens with 59 cards, filter works, no overflow, no page errors.
       paper.js → v8.0.
+      Same day: user didn't see the Calkit card live — their browser
+      still had the old /api/paper/artifacts answer (Cache-Control 1 h,
+      from before the resolver fix), so no compendium/boom-paper repo →
+      no card. paper.js now adds rv=2 (resolver version) to that URL —
+      bump it whenever the resolver changes. paper.js → v8.1, se-v41.
 
 - [x] Profile said 33 publications but listed 3 (2026-12-17) — user, on
       Pete Bachant's profile A5121167576. OpenAlex split him into several
