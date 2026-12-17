@@ -1063,9 +1063,8 @@
         '<p style="font-size:0.85rem; color:#666; margin-top:0.5rem; line-height:1.5;">' +
           'Publication quality combines three signals:<br>' +
           '• Peer review (40%) — whether the work is peer reviewed<br>' +
-          '• Journal Trust Index (JTI) (40%) — Openness (DOAJ/OA), Recognition (2yr citedness), Scale (works count), Integrity (journal type)<br>' +
-          '• Open access (20%) — whether this paper is freely available<br><br>' +
-          'The Journal Trust Index (JTI) (0–100) is an open, reproducible measure computed from public OpenAlex data — a transparent alternative to proprietary impact factors.' +
+          '• Journal Trust Index (40%) — point at the JTI badge above to see its four parts<br>' +
+          '• Open access (20%) — whether this paper is freely available' +
         '</p>' +
       '</details>' +
       checks;

@@ -26,6 +26,11 @@ BUGS / QUICK FIXES
       from before the resolver fix), so no compendium/boom-paper repo →
       no card. paper.js now adds rv=2 (resolver version) to that URL —
       bump it whenever the resolver changes. paper.js → v8.1, se-v41.
+      Also (user: "feels a bit double"): the Publication quality box's
+      "How is this calculated?" repeated the JTI's four parts and its
+      definition right under the JTI hover card — now only the three
+      weights, with "point at the JTI badge above" for the parts.
+      paper.js → v8.2, se-v42.
 
 - [x] Profile said 33 publications but listed 3 (2026-12-17) — user, on
       Pete Bachant's profile A5121167576. OpenAlex split him into several
