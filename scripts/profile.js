@@ -490,6 +490,69 @@
     }
   }
 
+  // OpenAlex sometimes splits one person into several author records (e.g.
+  // "Pete Bachant" with 3 works next to "Peter Bachant" with his ORCID and
+  // 58). Suggest — never merge — other records with the same surname, a
+  // compatible first name AND a shared institution (or the same ORCID).
+  // The profile's owner can merge them in Settings (claimed author IDs).
+  function foldName(s){ return String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z\s,.-]/g, "").trim(); }
+  function splitName(n){
+    var f = foldName(n);
+    if (f.indexOf(",") > 0) { var p = f.split(","); return { last: p[0].trim(), first: (p[1]||"").trim() }; }
+    var parts = f.split(/\s+/).filter(Boolean);
+    return { last: parts.pop() || "", first: parts.join(" ") };
+  }
+  function firstNamesCompatible(a, b){
+    var x = a.replace(/[.\-]/g, " ").split(/\s+/).filter(Boolean)[0] || "";
+    var y = b.replace(/[.\-]/g, " ").split(/\s+/).filter(Boolean)[0] || "";
+    if (!x || !y || x[0] !== y[0]) return false;
+    if (x.length === 1 || y.length === 1) return true;      // initial
+    return x.indexOf(y) === 0 || y.indexOf(x) === 0;        // Pete / Peter
+  }
+  async function suggestSplitProfiles(a, mergedIds){
+    try {
+      var merged = Object.create(null);
+      (mergedIds || []).forEach(function(id){ merged[String(id).split("/").pop().toUpperCase()] = true; });
+      var me = splitName(a.display_name);
+      if (!me.last || me.last.length < 2) return;
+      var myInst = Object.create(null);
+      (a.last_known_institutions || []).concat(a.last_known_institution ? [a.last_known_institution] : []).forEach(function(i){ if (i && i.id) myInst[String(i.id).split("/").pop()] = true; });
+      var myOrcid = a.orcid ? String(a.orcid).split("/").pop() : "";
+      var url = API + "/authors?search=" + encodeURIComponent(me.last) + "&per_page=50&select=id,display_name,works_count,orcid,last_known_institutions";
+      var r = await fetch(url);
+      if (!r.ok) return;
+      var data = await r.json();
+      var myTail = String(a.id||"").split("/").pop();
+      var hits = (data.results || []).filter(function(c){
+        var tail = String(c.id||"").split("/").pop();
+        if (!tail || tail === myTail || authorTails[tail] || merged[tail.toUpperCase()]) return false;
+        var orc = c.orcid ? String(c.orcid).split("/").pop() : "";
+        if (myOrcid && orc && myOrcid === orc) return true;
+        if (myOrcid && orc && myOrcid !== orc) return false;    // two different ORCIDs = two people
+        var nm = splitName(c.display_name);
+        if (nm.last !== me.last || !firstNamesCompatible(nm.first, me.first)) return false;
+        return (c.last_known_institutions || []).some(function(i){ return i && i.id && myInst[String(i.id).split("/").pop()]; });
+      }).sort(function(x, y){ return (y.orcid ? 1 : 0) - (x.orcid ? 1 : 0) || (y.works_count||0) - (x.works_count||0); }).slice(0, 4);
+      if (!hits.length || String(a.id||"").split("/").pop() !== authorTail) return;
+      var box = document.createElement("div");
+      box.id = "splitProfiles";
+      box.className = "split-profiles";
+      box.innerHTML = '<strong>This researcher may have more than one OpenAlex profile.</strong> ' +
+        '<span class="muted">Same name and institution:</span><ul>' +
+        hits.map(function(c){
+          var tail = String(c.id).split("/").pop();
+          var inst = (c.last_known_institutions || [])[0];
+          // no works count: OpenAlex's per-record total is the stale number this hint is about
+          return '<li><a href="profile.html?id='+encodeURIComponent(tail)+'">'+escapeHtml(c.display_name)+'</a>'+
+            (c.orcid ? ' · <span class="split-orcid">ORCID</span>' : '')+
+            (inst && inst.display_name ? ' · '+escapeHtml(inst.display_name) : '')+'</li>';
+        }).join("") + '</ul>' +
+        '<span class="muted" style="font-size:.8rem;">OpenAlex sometimes splits one person\'s papers over several profiles. Is this you? Sign in with ORCID and add the other IDs under Settings → Profile. Anyone else can use “Report a problem” → duplicate profile; reports are checked before profiles are merged.</span>';
+      var anchor = $("otherNames");
+      if (anchor && !$("splitProfiles")) anchor.insertAdjacentElement("afterend", box);
+    } catch(_) {}
+  }
+
   function renderAuthorHeader(a, seUser){
     if ($("profileName")) $("profileName").textContent = a.display_name || "Unknown researcher";
 
@@ -983,8 +1046,15 @@
     if (list) list.innerHTML = '<p class="muted">Loading publications…</p>';
     await fetchWorksPage(currentPage, true);
 
-    var total = author.works_count != null ? author.works_count : totalWorksCount;
+    // The author record's works_count is an aggregate OpenAlex doesn't always
+    // refresh — a split-off record can say 33 while 3 works are attached
+    // (A5121167576). Show what this page can actually list.
+    var total = totalWorksCount || (author.works_count != null ? author.works_count : 0);
     if ($("totalWorks")) $("totalWorks").textContent = (total || 0).toLocaleString();
+    var bio = $("aiBio");
+    if (bio && author.works_count != null && total !== author.works_count) {
+      bio.textContent = bio.textContent.replace(/They have [\d,.\s]+ works?/, "They have " + total.toLocaleString() + " " + (total === 1 ? "work" : "works"));
+    }
   }
 
   // ---- Who cited me ----
@@ -1565,6 +1635,7 @@
 
       // ── Merged works: if multiple OpenAlex IDs, override the works URL ─────────
       var allIds = baseIds.length > 1 ? baseIds : null;
+      suggestSplitProfiles(author, baseIds);
       if (allIds) {
         // Store all tails so processWorksForSidebar can match any claimed ID
         allIds.forEach(function(id) {
@@ -1582,7 +1653,7 @@
         accumulatedWorks = [];
         if ($("publicationsList")) $("publicationsList").innerHTML = '<p class="muted">Loading publications…</p>';
         await fetchWorksPage(currentPage, true);
-        if ($("totalWorks")) $("totalWorks").textContent = accumulatedWorks.length;
+        if ($("totalWorks")) $("totalWorks").textContent = (totalWorksCount || accumulatedWorks.length).toLocaleString();
 
         // Fetch citations-per-year from all author records and sum
         var citeCounts = Object.create(null);

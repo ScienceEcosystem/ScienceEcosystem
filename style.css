@@ -2542,3 +2542,24 @@ body.plot-drawing .pdf-page-wrap { outline: 1px dashed #7dd3fc; }
 .calkit-run code, .calkit-card code { font-size: .82rem; background: #eef4f8; padding: 0 .25rem; border-radius: 3px; }
 .calkit-note, .calkit-counts { font-size: .8rem; }
 .calkit-chip { background: #2e7f9f; color: #fff !important; }
+
+/* Profile: "may have more than one OpenAlex profile" hint */
+.split-profiles { margin: .6rem 0 .2rem; padding: .6rem .8rem; border: 1px solid #fde68a; background: #fffbeb; border-radius: 8px; font-size: .85rem; line-height: 1.45; color: #374151; overflow-wrap: anywhere; }
+.split-profiles ul { margin: .3rem 0 .35rem 1.1rem; padding: 0; }
+.split-profiles li { margin: .15rem 0; }
+.split-orcid { color: #3f7d20; font-weight: 600; }
+
+/* Paper page: long sections fold closed behind a clickable heading */
+details.fold-section { margin: 0 0 1rem; border: 1px solid #e5e7eb; border-radius: 10px; background: #fff; }
+details.fold-section > summary { list-style: none; cursor: pointer; padding: .8rem 2.6rem .8rem 1rem; position: relative; border-radius: 10px; }
+details.fold-section > summary::-webkit-details-marker { display: none; }
+details.fold-section > summary:hover { background: #f8fafc; }
+details.fold-section > summary:focus-visible { outline: 2px solid #2e7f9f; outline-offset: 2px; }
+details.fold-section > summary::after { content: ""; position: absolute; right: 1.1rem; top: 1.15rem; width: .55rem; height: .55rem; border-right: 2px solid #475569; border-bottom: 2px solid #475569; transform: rotate(45deg); transition: transform .15s ease; }
+details.fold-section[open] > summary::after { transform: rotate(-135deg); top: 1.4rem; }
+details.fold-section > summary h2 { display: inline; margin: 0; font-size: 1.25rem; }
+details.fold-section .fold-count { color: #64748b; font-weight: 500; font-size: .95rem; }
+details.fold-section .fold-hint { display: block; color: #64748b; font-size: .85rem; margin-top: .15rem; }
+details.fold-section[open] > summary { border-bottom: 1px solid #f1f5f9; margin-bottom: .75rem; border-radius: 10px 10px 0 0; }
+details.fold-section > :not(summary) { margin-left: 1rem; margin-right: 1rem; }
+details.fold-section[open] { padding-bottom: .5rem; }

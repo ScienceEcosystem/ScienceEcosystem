@@ -2075,18 +2075,20 @@
     // No outer "References & Citations" umbrella heading — "References" and
     // "Cited by" are each their own top-level section, not subsections of
     // something else.
+    // Folded by default (long lists made the page endless); the count and
+    // hint in each heading show what's inside before anyone opens it.
     var html = [];
-    html.push('<div style="margin-bottom:2rem;">');
-    html.push('<h2>References</h2>');
+    html.push('<details class="fold-section" id="refsFold">');
+    html.push('<summary><h2>References ' + foldCount(citedPapers.length) + '</h2><span class="fold-hint">Papers this work cites — filter, sort, open</span></summary>');
     html.push(filterBarHtml("refs"));
     html.push('<div id="refsList" class="cards-wrap"></div>');
-    html.push('</div>');
+    html.push('</details>');
 
-    html.push('<div>');
-    html.push('<h2>Cited by</h2>');
+    html.push('<details class="fold-section" id="citedByFold">');
+    html.push('<summary><h2>Cited by ' + foldCount(citingPapers.length) + '</h2><span class="fold-hint">Later papers that cite this work</span></summary>');
     html.push(filterBarHtml("citedBy"));
     html.push('<div id="citedByList" class="cards-wrap"></div>');
-    html.push('</div>');
+    html.push('</details>');
 
     block.innerHTML = html.join("");
 
@@ -2099,6 +2101,8 @@
       defaultSort: "cited-desc", emptyMessage: "No citing papers found.", legacyLabel: "Cited-by",
     });
   }
+
+  function foldCount(n){ return '<span class="fold-count">' + (n ? '(' + Number(n).toLocaleString() + ')' : '') + '</span>'; }
 
   // ---------- Header guards ----------
   function repopulateHeaderIfEmpty(){
@@ -2733,6 +2737,8 @@
       if (introEl) introEl.innerHTML = `The exact sentences where other papers cite this work — <strong id="citationCount">${contexts.length}</strong> citation contexts found via Semantic Scholar:`;
 
       document.getElementById("countAll").textContent = contexts.length;
+      var foldN = document.getElementById("citationContextsFoldCount");
+      if (foldN) foldN.textContent = contexts.length ? "(" + contexts.length + ")" : "";
       document.getElementById("countInfluential").textContent = contexts.filter(c => c.isInfluential).length;
       document.getElementById("countMethodology").textContent = contexts.filter(c => c.intent === "methodology").length;
       document.getElementById("countResult").textContent = contexts.filter(c => c.intent === "result").length;
@@ -3075,9 +3081,9 @@
         + '</article>';
     });
 
-    var section = document.createElement("section");
-    section.style.marginBottom = "1.5rem";
-    section.innerHTML = '<h2>Papers like this</h2><div class="cards-wrap" id="relatedPapersList">' + items.join("") + '</div>';
+    var section = document.createElement("details");
+    section.className = "fold-section";
+    section.innerHTML = '<summary><h2>Papers like this ' + foldCount(items.length) + '</h2><span class="fold-hint">Similar papers on the same topics</span></summary><div class="cards-wrap" id="relatedPapersList">' + items.join("") + '</div>';
     block.prepend(section);
 
     if (hasComponent && typeof SE.components.enhancePaperCards === "function") {

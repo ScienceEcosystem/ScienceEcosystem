@@ -10,6 +10,36 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Paper page: long sections fold closed (2026-12-17) — user: the
+      page (W7164347296) is very long; "How this paper is being cited",
+      "Papers like this", "References" and "Cited by" were always open.
+      Each is now a <details class="fold-section"> with the heading as a
+      clickable row: title + count ("References (59)") + a one-line hint
+      of what's inside, chevron on the right, closed by default. Filters,
+      sort and type tabs inside work as before; cards inside a closed
+      fold aren't enhanced (PDF chips) until opened — fewer requests.
+      Verified desktop + 390px: all four closed with counts, References
+      opens with 59 cards, filter works, no overflow, no page errors.
+      paper.js → v8.0.
+
+- [x] Profile said 33 publications but listed 3 (2026-12-17) — user, on
+      Pete Bachant's profile A5121167576. OpenAlex split him into several
+      author records; this one's works_count (33) is a stale aggregate —
+      only 3 works (2026 software records) are attached. His real record
+      is A5051382313 "Peter Bachant" (ORCID 0000-0003-4039-6954, 58
+      works). profile.js: "Publications" and the auto-bio now use the
+      works list's own total (meta.count), not author.works_count; merged
+      profiles show the full total (was: first page only, ≤50). NEW
+      suggestSplitProfiles(): searches OpenAlex authors by surname and
+      lists other records with the same surname, a compatible first name
+      (Pete/Peter, initials) AND a shared last-known institution, or the
+      same ORCID (two different ORCIDs = two people) — never merges;
+      already-merged IDs are skipped; points owners to Settings → Profile
+      and others to "Report a problem" → duplicate. Verified: both Pete
+      records point to each other; the Ford-era "Bachant, Pete" record
+      (other institution) isn't suggested; phone fine, no errors.
+      profile.js?v=2, service worker → se-v40.
+
 - [x] Calkit projects recognised on paper pages (2026-12-17) — follow-up
       to issue #1: the user invited Pete Bachant (Calkit's creator) to
       work together; build it first, then show him. Calkit (calkit.org,
