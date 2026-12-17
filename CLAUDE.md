@@ -10,6 +10,38 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Calkit projects recognised on paper pages (2026-12-17) — follow-up
+      to issue #1: the user invited Pete Bachant (Calkit's creator) to
+      work together; build it first, then show him. Calkit (calkit.org,
+      MIT, Caltech SASE / Schmidt Sciences) declares a project's
+      environments, pipeline, datasets, figures, publications, research
+      questions and DOI releases in calkit.yaml (JSON Schema at
+      docs.calkit.org/schemas/calkit.json).
+      NEW GET /api/integrations/calkit?repo=owner/name
+      (server/integrations.js): reads calkit.yaml from
+      raw.githubusercontent.com (not the 60/h GitHub API), js-yaml in
+      JSON mode, ≤512 KB, summarised (environments + kind, pipeline
+      stages + kind/env/number of runs from iterate_over, releases
+      newest first, counts, questions, Overleaf sync) + the public Calkit
+      hub API (api.calkit.io/projects/owner/name: is_public, status,
+      status_message → "View on Calkit" link only when the project is
+      really there). Cached 1 day (no project: 6 h). Repo names made of
+      dots only are now refused (also /api/integrations/code).
+      paper.js: a repo whose files include calkit.yaml gets a "Calkit
+      project ↓" chip and a card under Research Objects (status,
+      collapsible pipeline, environments, latest release + DOI, research
+      question/answer, counts, "calkit clone …, then calkit run"),
+      always labelled "what the authors declare; ScienceEcosystem has not
+      re-run it" (Pete's own post: a "single-button" compendium once
+      missed files). Reproducibility box: extra row "Reproducible
+      pipeline (Calkit)" for information — no points. paper.js → v7.8,
+      service worker → se-v37. Verified: BOOM paper (W7164347296) card +
+      chip + row, desktop and 390px, no overflow, no page errors; BERT
+      (non-Calkit) unchanged. KNOWN LIMIT: papers whose code list holds
+      fuzzy GitHub title matches (BERT: BERT-pytorch, 50% match) now get
+      docs/env points from those repos' files too — the matching, not
+      the file check, is the weak part.
+
 - [x] Reproducibility score: docs/env specs never checked (2026-12-17)
       — first GitHub issue (ScienceEcosystem#1, Pete Bachant, Calkit
       developer): W7164347296 (BOOM and Babamul, PASP) has a fully

@@ -404,6 +404,85 @@
     return _codeInfo[k];
   }
 
+  // Calkit project summary (server reads calkit.yaml + the Calkit hub).
+  var _calkitInfo = Object.create(null);
+  function calkitInfo(repo){
+    var k = String(repo).toLowerCase();
+    if (!_calkitInfo[k]) _calkitInfo[k] = fetch("/api/integrations/calkit?repo=" + encodeURIComponent(repo))
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .catch(function(){ return null; });
+    return _calkitInfo[k];
+  }
+  function hasCalkit(files){ return !!(files && Array.isArray(files.env) && files.env.indexOf("calkit.yaml") >= 0); }
+  function calkitSummaryLine(c){
+    var bits = [];
+    if (c.stages && c.stages.length) bits.push(c.stages.length + " pipeline step" + (c.stages.length === 1 ? "" : "s"));
+    if (c.environments && c.environments.length) bits.push(c.environments.length + " environment" + (c.environments.length === 1 ? "" : "s"));
+    var r = c.releases && c.releases[0];
+    if (r) bits.push("released " + r.name + (r.publisher ? " on " + calkitPublisher(r.publisher) : ""));
+    return bits.join(" · ");
+  }
+  function calkitPublisher(p){
+    var m = { caltechdata:"CaltechDATA", zenodo:"Zenodo", figshare:"Figshare", osf:"OSF" };
+    return m[String(p).toLowerCase()] || p;
+  }
+  var CALKIT_KIND = {
+    "python-script":"Python script", "r-script":"R script", "julia-script":"Julia script", "matlab-script":"MATLAB script",
+    "shell-script":"shell script", "shell-command":"shell command", "jupyter-notebook":"Jupyter notebook",
+    "latex":"LaTeX document", "quarto":"Quarto document", "docker-command":"Docker command", "command":"command",
+    "word-to-pdf":"Word → PDF", "map-paths":"copy files", "sbatch":"Slurm job"
+  };
+  function renderCalkitCard(c){
+    var id = "calkitCard-" + c.repo.replace(/[^A-Za-z0-9_-]/g, "-");
+    if (document.getElementById(id)) return;
+    var block = $("objectsBlock");
+    if (!block) return;
+    var hub = c.hub;
+    var statusLabel = hub && hub.status ? hub.status.replace(/-/g, " ") : "";
+    var rel = c.releases || [];
+    var latest = rel[0];
+    var stagesHtml = (c.stages || []).map(function(st){
+      return '<li><code>'+escapeHtml(st.name)+'</code> <span class="muted">'+escapeHtml(CALKIT_KIND[st.kind] || st.kind || "step") +
+        (st.environment && st.environment !== "_system" ? ' in <em>'+escapeHtml(st.environment)+'</em>' : '') +
+        (st.runs > 1 ? ' · runs '+st.runs+'×' : '')+'</span></li>';
+    }).join("");
+    var envHtml = (c.environments || []).map(function(e){
+      return '<span class="badge badge-neutral" title="'+escapeHtml(e.image || e.kind || "")+'">'+escapeHtml(e.name)+' · '+escapeHtml(e.label)+'</span>';
+    }).join(" ");
+    var qHtml = (c.questions || []).map(function(q){
+      return '<p class="calkit-q"><strong>Question:</strong> '+escapeHtml(q.question)+(q.answer ? '<br><strong>Answer:</strong> '+escapeHtml(q.answer) : '')+'</p>';
+    }).join("");
+    var counts = [];
+    if (c.datasets) counts.push(c.datasets + " dataset" + (c.datasets === 1 ? "" : "s"));
+    if (c.figures) counts.push(c.figures + " figure" + (c.figures === 1 ? "" : "s"));
+    if (c.notebooks) counts.push(c.notebooks + " notebook" + (c.notebooks === 1 ? "" : "s"));
+    if (c.overleaf) counts.push("synced with Overleaf");
+    var html = '' +
+      '<section class="calkit-card" id="'+id+'" aria-label="Calkit project">' +
+        '<div class="calkit-head">' +
+          '<span class="calkit-badge">Calkit project</span> ' +
+          '<a href="'+escapeHtml(c.url)+'" target="_blank" rel="noopener"><code>'+escapeHtml(c.repo)+'</code></a>' +
+          (hub ? ' · <a href="'+escapeHtml(hub.url)+'" target="_blank" rel="noopener">View on Calkit ↗</a>' : '') +
+        '</div>' +
+        (c.description ? '<p class="calkit-desc">'+escapeHtml(c.description)+'</p>' : '') +
+        (statusLabel ? '<p class="calkit-status"><strong>Project status:</strong> '+escapeHtml(statusLabel.charAt(0).toUpperCase()+statusLabel.slice(1))+(hub.statusMessage ? ' — '+escapeHtml(hub.statusMessage) : '')+'</p>' : '') +
+        (stagesHtml ? '<details class="calkit-pipeline"><summary><strong>Pipeline:</strong> '+c.stages.length+' step'+(c.stages.length === 1 ? '' : 's')+', from data to paper</summary><ol>'+stagesHtml+'</ol></details>' : '') +
+        (envHtml ? '<p class="calkit-envs"><strong>Environments:</strong> '+envHtml+'</p>' : '') +
+        (latest ? '<p class="calkit-release"><strong>Latest release:</strong> '+escapeHtml(latest.name) +
+          (latest.date ? ' ('+escapeHtml(latest.date)+')' : '') +
+          (latest.publisher ? ' on '+escapeHtml(calkitPublisher(latest.publisher)) : '') +
+          (latest.doi ? ' · <a href="https://doi.org/'+escapeHtml(latest.doi)+'" target="_blank" rel="noopener">DOI '+escapeHtml(latest.doi)+'</a>' : '') +
+          (c.releaseCount > 1 ? ' <span class="muted">· '+c.releaseCount+' releases in total</span>' : '') + '</p>' : '') +
+        qHtml +
+        (counts.length ? '<p class="muted calkit-counts">'+escapeHtml(counts.join(" · "))+'</p>' : '') +
+        '<p class="calkit-run"><strong>To reproduce:</strong> <code>calkit clone '+escapeHtml(c.hub ? c.repo : c.url)+'</code>, then in its folder <code>calkit run</code> ' +
+          '<a href="https://docs.calkit.org" target="_blank" rel="noopener">(Calkit docs ↗)</a></p>' +
+        '<p class="muted calkit-note">From the project\'s <code>calkit.yaml</code>'+(hub ? ' and the Calkit hub' : '')+'. This is what the authors declare; ScienceEcosystem has not re-run it.</p>' +
+      '</section>';
+    var ul = block.querySelector("ul");
+    if (ul) ul.insertAdjacentHTML("afterend", html); else block.insertAdjacentHTML("beforeend", html);
+  }
+
   function classifyROKind(str){
     var s = String(str||"").toLowerCase();
     if (s.includes("software") || s.includes("code")) return "Software";
@@ -1160,8 +1239,8 @@
       "Opinion/Commentary": "For opinion pieces, we assess accessibility:<br>• Open access (50%)<br>• Citations available (50%)",
       "Editorial/Opinion": "For opinion pieces, we assess accessibility:<br>• Open access (50%)<br>• Citations available (50%)",
       "Theoretical Work": "For theoretical work, we assess proof availability:<br>• Open access PDF (40%)<br>• Supplementary materials (60%)",
-      "Computational Study": "For computational studies, code is critical:<br>• Open access PDF (15%)<br>• Code available (50%)<br>• Documentation (20%)<br>• Environment specs (15%)<br><br>Documentation and environment specs are read from the files in the main folder of each linked GitHub repository (README, docs/, Dockerfile, conda/pip/uv/renv/Cargo files, lock files, dev containers, Nix, Calkit, DVC…).",
-      "Research Article": "For empirical research:<br>• Open access PDF (20%)<br>• Public data (30%)<br>• Public code (30%)<br>• Documentation (10%)<br>• Environment specs (10%)<br><br>Documentation and environment specs are read from the files in the main folder of each linked GitHub repository."
+      "Computational Study": "For computational studies, code is critical:<br>• Open access PDF (15%)<br>• Code available (50%)<br>• Documentation (20%)<br>• Environment specs (15%)<br><br>Documentation and environment specs are read from the files in the main folder of each linked GitHub repository (README, docs/, Dockerfile, conda/pip/uv/renv/Cargo files, lock files, dev containers, Nix, Calkit, DVC…).<br><br>When a linked repository is a <a href=\"https://docs.calkit.org\" target=\"_blank\" rel=\"noopener\">Calkit</a> project, its declared pipeline is shown as well (for information; it doesn't change the score).",
+      "Research Article": "For empirical research:<br>• Open access PDF (20%)<br>• Public data (30%)<br>• Public code (30%)<br>• Documentation (10%)<br>• Environment specs (10%)<br><br>Documentation and environment specs are read from the files in the main folder of each linked GitHub repository. A declared <a href=\"https://docs.calkit.org\" target=\"_blank\" rel=\"noopener\">Calkit</a> pipeline is shown for information."
     };
     return explanations[paperType] || explanations["Research Article"];
   }
@@ -1278,6 +1357,7 @@
         if (env3.status === "yes") score += 15;
         checks.push({ label:"Environment specs", status: env3.status, detail: env3.detail });
       }
+      if (repoInfo && repoInfo.calkit) checks.push({ label:"Reproducible pipeline (Calkit)", status:"yes", detail: calkitSummaryLine(repoInfo.calkit) + " — declared by the authors, not re-run by us", info:true });
       var g3 = gradeFromPercent(score);
       return { score: score, grade: g3.grade, color: g3.color, checks: checks, paperType: paperType.label, ghRepos: ghRepos, note: "Computational study: code availability is critical." };
     }
@@ -1302,6 +1382,7 @@
       checks.push({ label:"Environment specs", status: env4.status, detail: env4.detail });
     }
 
+    if (repoInfo && repoInfo.calkit) checks.push({ label:"Reproducible pipeline (Calkit)", status:"yes", detail: calkitSummaryLine(repoInfo.calkit) + " — declared by the authors, not re-run by us", info:true });
     var g4 = gradeFromPercent(score);
     return { score: score, grade: g4.grade, color: g4.color, checks: checks, paperType: paperType.label, ghRepos: ghRepos, note: null };
   }
@@ -1315,7 +1396,11 @@
       Promise.all(result.ghRepos.map(function(repo){ return codeInfo(repo); })).then(function(list){
         var byRepo = {};
         result.ghRepos.forEach(function(repo, i){ byRepo[repo] = (list[i] && list[i].files) || null; });
-        if (__CURRENT_PAPER__ === paperData) renderReproducibilityScore(paperData, researchObjects, { byRepo: byRepo });
+        var ck = result.ghRepos.filter(function(repo){ return hasCalkit(byRepo[repo]); });
+        return Promise.all(ck.map(function(repo){ return calkitInfo(repo); })).then(function(cs){
+          var calkit = cs.filter(function(c){ return c && c.repo; })[0] || null;
+          if (__CURRENT_PAPER__ === paperData) renderReproducibilityScore(paperData, researchObjects, { byRepo: byRepo, calkit: calkit });
+        });
       });
     }
 
@@ -2223,6 +2308,13 @@
       try {
         var d = await codeInfo(repo);
         if (!d || d.missing) return;
+        if (hasCalkit(d.files)) {
+          calkitInfo(repo).then(function(c){
+            if (!c || !c.repo) return;
+            renderCalkitCard(c);
+            li.insertAdjacentHTML("beforeend", ' <a class="badge code-chip calkit-chip" href="#calkitCard-'+escapeHtml(c.repo.replace(/[^A-Za-z0-9_-]/g, "-"))+'" title="This repository is a Calkit project: its environments, pipeline and releases are declared in calkit.yaml">Calkit project ↓</a>');
+          });
+        }
         var bits = [];
         if (d.swh && d.swh.archived === true) {
           var when = d.swh.lastVisit ? String(d.swh.lastVisit).slice(0,10) : "";

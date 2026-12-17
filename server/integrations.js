@@ -22,6 +22,7 @@
 import express from "express";
 import { crossrefFetch } from "./crossref.js";
 import { BoundedCache } from "./memcache.js";
+import { load as loadYaml } from "js-yaml";
 
 const router = express.Router();
 const UA = "ScienceEcosystem/1.0 (https://scienceecosystem.org; mailto:info@scienceecosystem.org)";
@@ -200,7 +201,7 @@ const GH_HEADERS = () => ({
 router.get("/api/integrations/code", cached(
   (req) => {
     const repo = String(req.query.repo || "").trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/\/+$/, "");
-    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) throw new Error("repo must be owner/name");
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || repo.split("/").some((p) => /^\.+$/.test(p))) throw new Error("repo must be owner/name");
     return `code2:${repo.toLowerCase()}`;
   },
   async (req) => {
@@ -252,6 +253,73 @@ router.get("/api/integrations/code", cached(
   },
   // Repo state changes; a rate-limited answer should not stick for a week
   (val) => (!val ? DAY : (val.swh?.archived === null || !val.files ? 30 * 60 * 1000 : 3 * DAY)),
+));
+
+// ───────────────────────────── Calkit ─────────────────────────────
+// Calkit (calkit.org) projects declare their environments, pipeline,
+// datasets, figures, publications and DOI releases in calkit.yaml at the
+// repo root (schema: docs.calkit.org/schemas/calkit.json). We read that
+// file from raw.githubusercontent.com (not the rate-limited GitHub API)
+// and, if the project is public on the Calkit hub, its status from
+// api.calkit.io. All of it is what the authors DECLARE — we don't re-run it.
+const ENV_KIND_LABEL = {
+  "docker": "Docker", "uv-venv": "uv", "uv": "uv", "venv": "Python venv", "conda": "conda", "pixi": "pixi",
+  "renv": "renv (R)", "julia": "Julia", "matlab": "MATLAB", "ssh": "remote (SSH)", "slurm": "Slurm",
+};
+function str(v, max = 300) {
+  if (v == null) return "";
+  const t = String(v).replace(/\s+/g, " ").trim();
+  return t.length > max ? t.slice(0, max - 1) + "…" : t;
+}
+function summarizeCalkit(y) {
+  if (!y || typeof y !== "object") return null;
+  const envs = Object.entries(y.environments && typeof y.environments === "object" ? y.environments : {})
+    .slice(0, 20)
+    .map(([name, e]) => ({ name: str(name, 60), kind: str(e?.kind, 30), label: ENV_KIND_LABEL[e?.kind] || str(e?.kind, 30) || "environment", image: str(e?.image, 80) }));
+  const stagesObj = y.pipeline?.stages && typeof y.pipeline.stages === "object" ? y.pipeline.stages : {};
+  const stages = Object.entries(stagesObj).slice(0, 40).map(([name, st]) => {
+    const iters = Array.isArray(st?.iterate_over)
+      ? st.iterate_over.reduce((n, it) => n * (Array.isArray(it?.values) ? it.values.length : 1), 1) : 1;
+    return { name: str(name, 60), kind: str(st?.kind, 30), environment: str(st?.environment, 60), runs: iters };
+  });
+  const rel = Object.entries(y.releases && typeof y.releases === "object" ? y.releases : {})
+    .map(([name, r]) => ({ name: str(name, 40), kind: str(r?.kind, 20), date: str(r?.date, 20), doi: str(r?.doi, 120), publisher: str(r?.publisher, 40), url: str(r?.url, 200) }))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const list = (k) => (Array.isArray(y[k]) ? y[k].filter(Boolean) : []);
+  const questions = list("questions").slice(0, 5).map((q) => ({ question: str(q?.question, 300), answer: str(q?.answer, 300) })).filter((q) => q.question);
+  const pubs = list("publications").slice(0, 10).map((p) => ({ title: str(p?.title, 200), kind: str(p?.kind, 40), doi: str(p?.doi, 120) }));
+  return {
+    name: str(y.name, 80), title: str(y.title, 300), description: str(y.description, 400),
+    environments: envs, stages, releases: rel.slice(0, 10), releaseCount: rel.length,
+    datasets: list("datasets").length, figures: list("figures").length, notebooks: list("notebooks").length,
+    publications: pubs, questions, overleaf: !!y.overleaf_sync,
+  };
+}
+router.get("/api/integrations/calkit", cached(
+  (req) => {
+    const repo = String(req.query.repo || "").trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/\/+$/, "");
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || repo.split("/").some((p) => /^\.+$/.test(p))) throw new Error("repo must be owner/name");
+    return `calkit:${repo.toLowerCase()}`;
+  },
+  async (req) => {
+    const repo = String(req.query.repo || "").trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/\/+$/, "");
+    const r = await fetch(`https://raw.githubusercontent.com/${repo}/HEAD/calkit.yaml`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) });
+    if (r.status === 404) return null;
+    if (!r.ok) { const e = new Error(`HTTP ${r.status} from GitHub`); e.status = r.status; throw e; }
+    const text = await r.text();
+    if (text.length > 512 * 1024) return null;
+    let y;
+    try { y = loadYaml(text, { json: true }); } catch { return null; } // invalid YAML: treat as no project
+    const summary = summarizeCalkit(y);
+    if (!summary) return null;
+    let hub = null;
+    try {
+      const h = await getJSON(`https://api.calkit.io/projects/${repo}`, { timeoutMs: 6000 });
+      if (h && h.is_public) hub = { url: `https://calkit.io/${repo}`, status: str(h.status, 40), statusMessage: str(h.status_message, 300), statusUpdated: str(h.status_updated, 30) };
+    } catch { /* hub down or private: the yaml alone is enough */ }
+    return { repo, url: `https://github.com/${repo}`, ...summary, hub };
+  },
+  (val) => (val ? DAY : 6 * 60 * 60 * 1000),
 ));
 
 // ───────────────────────────── AlphaFold ─────────────────────────────
