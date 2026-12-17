@@ -29,6 +29,7 @@ import citeRoutes, { citeDoi, CiteError, crossrefCsl } from "./cite.js";
 import refcheckRoutes from "./refcheck.js";
 import integrationRoutes from "./integrations.js";
 import { BoundedCache, memoryReport } from "./memcache.js";
+import { visitorKind } from "./visitor-kind.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -251,6 +252,15 @@ app.use((req, res, next) => {
      ON CONFLICT (page, day) DO UPDATE SET hits = page_hits.hits + 1`,
     [page]
   ).catch(() => {});
+  // Who opened it: person, Google, Bing, AI crawler or other bot — decided
+  // from the User-Agent, which isn't stored; only the kind and a crawler's
+  // public name are counted (server/visitor-kind.js).
+  const vk = visitorKind(req.get("user-agent"));
+  pool.query(
+    `INSERT INTO page_hits_by_kind (day, kind, name, hits) VALUES (CURRENT_DATE, $1, $2, 1)
+     ON CONFLICT (day, kind, name) DO UPDATE SET hits = page_hits_by_kind.hits + 1`,
+    [vk.kind, vk.name]
+  ).catch(() => {});
   next();
 });
 
@@ -427,6 +437,16 @@ async function pgInit() {
       day  DATE NOT NULL DEFAULT CURRENT_DATE,
       hits BIGINT NOT NULL DEFAULT 0,
       PRIMARY KEY (page, day)
+    )
+  `);
+  // Same page views split by kind of visitor (since 2026-12-17) — counts only.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS page_hits_by_kind (
+      day  DATE NOT NULL DEFAULT CURRENT_DATE,
+      kind TEXT NOT NULL,
+      name TEXT NOT NULL DEFAULT '',
+      hits BIGINT NOT NULL DEFAULT 0,
+      PRIMARY KEY (day, kind, name)
     )
   `);
 
@@ -3906,7 +3926,7 @@ app.get("/api/admin/stats", async (req, res) => {
   try {
     const [
       usersTotal, libTotal, libPdfs, annoTotal, followTotal, activeSessions,
-      hitsToday, hitsWeek, hitsPeriod, hitsPeriodDaily
+      hitsToday, hitsWeek, hitsPeriod, hitsPeriodDaily, kindDaily, kindNames
     ] = await Promise.all([
       pool.query(`SELECT COUNT(*) FROM users`),
       pool.query(`SELECT COUNT(*) FROM library_items WHERE deleted_at IS NULL`),
@@ -3917,7 +3937,9 @@ app.get("/api/admin/stats", async (req, res) => {
       pool.query(`SELECT page, hits FROM page_hits WHERE day = CURRENT_DATE ORDER BY hits DESC LIMIT 20`).catch(() => emptyRows),
       pool.query(`SELECT page, SUM(hits) AS hits FROM page_hits WHERE day >= CURRENT_DATE - 6 GROUP BY page ORDER BY hits DESC LIMIT 20`).catch(() => emptyRows),
       pool.query(`SELECT page, SUM(hits) AS hits FROM page_hits WHERE day >= CURRENT_DATE - ($1::int) GROUP BY page ORDER BY hits DESC LIMIT 20`, [days - 1]).catch(() => emptyRows),
-      pool.query(`SELECT day::text, SUM(hits) AS hits FROM page_hits WHERE day >= CURRENT_DATE - ($1::int) GROUP BY day ORDER BY day`, [days - 1]).catch(() => emptyRows)
+      pool.query(`SELECT day::text, SUM(hits) AS hits FROM page_hits WHERE day >= CURRENT_DATE - ($1::int) GROUP BY day ORDER BY day`, [days - 1]).catch(() => emptyRows),
+      pool.query(`SELECT day::text, kind, SUM(hits) AS hits FROM page_hits_by_kind WHERE day >= CURRENT_DATE - ($1::int) GROUP BY day, kind ORDER BY day`, [days - 1]).catch(() => emptyRows),
+      pool.query(`SELECT kind, name, SUM(hits) AS hits FROM page_hits_by_kind WHERE day >= CURRENT_DATE - ($1::int) AND kind <> 'people' GROUP BY kind, name ORDER BY hits DESC LIMIT 40`, [days - 1]).catch(() => emptyRows)
     ]);
 
     // All-time totals
@@ -4011,7 +4033,10 @@ app.get("/api/admin/stats", async (req, res) => {
         today:      hitsToday.rows.map(r => ({ page: r.page, hits: Number(r.hits) })),
         thisWeek:   hitsWeek.rows.map(r => ({ page: r.page, hits: Number(r.hits) })),
         thisPeriod: hitsPeriod.rows.map(r => ({ page: r.page, hits: Number(r.hits) })),
-        daily:      hitsPeriodDaily.rows.map(r => ({ day: r.day, hits: Number(r.hits) }))
+        daily:      hitsPeriodDaily.rows.map(r => ({ day: r.day, hits: Number(r.hits) })),
+        // Split by kind of visitor; days before 2026-12-17 have no split.
+        kindDaily:  kindDaily.rows.map(r => ({ day: r.day, kind: r.kind, hits: Number(r.hits) })),
+        crawlers:   kindNames.rows.map(r => ({ kind: r.kind, name: r.name, hits: Number(r.hits) }))
       }
     });
   } catch (e) {

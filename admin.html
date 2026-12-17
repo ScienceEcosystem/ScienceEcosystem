@@ -44,6 +44,12 @@
     .data-table tr:last-child td { border-bottom: none; }
     .bar-wrap { display: flex; align-items: center; gap: .4rem; }
     .bar { height: 7px; border-radius: 4px; background: #0284c7; min-width: 2px; }
+    /* ── Visitor kinds ── */
+    .kind-legend { display: flex; flex-wrap: wrap; gap: .4rem .9rem; margin: 0 0 .6rem; font-size: .78rem; color: #374151; }
+    .kind-legend span { display: inline-flex; align-items: center; gap: .35rem; }
+    .kind-legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+    .kind-legend b { font-weight: 700; }
+    .kind-note { font-size: .75rem; color: #94a3b8; margin-top: .4rem; }
 
     /* ── Distrib ── */
     .distrib { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .5rem; }
@@ -130,7 +136,18 @@
           <option value="3650">All time</option>
         </select>
       </div>
-      <svg id="trafficChart" class="chart-svg" viewBox="0 0 800 140" preserveAspectRatio="none" style="height:140px;"></svg>
+      <div class="kind-legend" id="kindLegend"></div>
+      <svg id="trafficChart" class="chart-svg" viewBox="0 0 800 160" preserveAspectRatio="none" style="height:160px;"></svg>
+      <div class="kind-note">Who opened a page is decided from the browser name the request sends (e.g. "Googlebot", "GPTBot", or a normal browser). Only the totals are kept — no IP address or browser details. Split available from 17 Dec 2026; earlier days are grey.</div>
+    </div>
+
+    <!-- ── CRAWLERS ── -->
+    <div class="kpi-group-title" style="margin-top:1.25rem;">Crawlers (selected period)</div>
+    <div class="chart-card">
+      <table class="data-table">
+        <thead><tr><th>Crawler</th><th>Kind</th><th>Page views</th><th style="width:30%;">Bar</th></tr></thead>
+        <tbody id="crawlerBody"></tbody>
+      </table>
     </div>
 
     <!-- ── TOP PAGES ── -->
@@ -200,7 +217,8 @@ async function load(days) {
   renderBarChart("userGrowthChart", _stats.users.growth, "users");
   renderBarChart("saveGrowthChart", _stats.content.saveGrowth, "saves");
   renderLibDistrib(_stats.users.libDistrib);
-  renderLineChart("trafficChart", _stats.traffic.daily, 800);
+  renderKindChart("trafficChart", _stats.traffic, 800);
+  renderCrawlers(_stats.traffic.crawlers);
   renderTrafficTable(_tablePeriod);
   renderTopPapers(_stats.content.topPapers);
 }
@@ -284,44 +302,92 @@ function renderBarChart(svgId, data, unit) {
   svg.innerHTML = yLabels + bars + labels;
 }
 
-function renderLineChart(svgId, daily, W) {
+const KINDS = [
+  { key: "people",      label: "People",            color: "#0284c7" },
+  { key: "google",      label: "Google",            color: "#16a34a" },
+  { key: "bing",        label: "Bing",              color: "#f59e0b" },
+  { key: "ai-search",   label: "AI search & answers", color: "#db2777" },
+  { key: "ai-training", label: "AI training crawlers", color: "#7c3aed" },
+  { key: "other-bot",   label: "Other bots",        color: "#64748b" },
+  { key: "unsplit",     label: "Not split (before counting started)", color: "#e2e8f0" },
+];
+const KIND_LABEL = Object.fromEntries(KINDS.map(k => [k.key, k.label]));
+
+// Daily page views as stacked bars, one colour per kind of visitor.
+function renderKindChart(svgId, traffic, W) {
   const svg = document.getElementById(svgId);
-  if (!daily || !daily.length) {
+  const legend = document.getElementById("kindLegend");
+  const daily = traffic.daily || [];
+  if (!daily.length) {
     svg.innerHTML = `<text x="${W/2}" y="70" text-anchor="middle" fill="#94a3b8" font-size="13">No traffic data yet.</text>`;
+    legend.innerHTML = "";
     return;
   }
-  const H = 140, pad = { t: 10, r: 10, b: 28, l: 40 };
+  const split = {};
+  (traffic.kindDaily || []).forEach(r => { (split[r.day] = split[r.day] || {})[r.kind] = r.hits; });
+  const days = daily.map(d => {
+    const parts = Object.assign({}, split[d.day] || {});
+    const counted = Object.values(parts).reduce((a, b) => a + b, 0);
+    if (d.hits > counted) parts.unsplit = d.hits - counted;
+    return { day: d.day, total: Math.max(d.hits, counted), parts };
+  });
+  const totals = {};
+  days.forEach(d => KINDS.forEach(k => { totals[k.key] = (totals[k.key] || 0) + (d.parts[k.key] || 0); }));
+  // Shares of the views that have a split (grey "not split" days left out).
+  const grand = KINDS.reduce((a, k) => a + (k.key === "unsplit" ? 0 : totals[k.key] || 0), 0) || 1;
+  legend.innerHTML = KINDS.filter(k => totals[k.key] || k.key === "people").map(k =>
+    `<span><i style="background:${k.color}"></i>${k.label} <b>${totals[k.key].toLocaleString()}</b>${k.key === "unsplit" ? "" : ` (${Math.round(totals[k.key] / grand * 100)}%)`}</span>`).join("");
+
+  const H = 160, pad = { t: 10, r: 10, b: 28, l: 44 };
   const iW = W - pad.l - pad.r, iH = H - pad.t - pad.b;
-  const maxHits = Math.max(...daily.map(d => d.hits), 1);
-  const n = daily.length;
-  const pts = daily.map((d, i) => ({
-    x: pad.l + (i / Math.max(n - 1, 1)) * iW,
-    y: pad.t + iH - (d.hits / maxHits) * iH,
-    day: d.day, hits: d.hits
-  }));
-  const area = "M" + pts.map(p => `${p.x},${p.y}`).join("L") + `L${pts[pts.length-1].x},${pad.t+iH} L${pts[0].x},${pad.t+iH} Z`;
-  const line = "M" + pts.map(p => `${p.x},${p.y}`).join("L");
-  let grid = "", xLabels = "";
+  const max = Math.max(...days.map(d => d.total), 1);
+  const n = days.length, slot = iW / n, bw = Math.max(1, slot * 0.75);
+  let grid = "", bars = "", xLabels = "";
   for (let i = 0; i <= 4; i++) {
     const y = pad.t + (iH / 4) * i;
-    const val = Math.round(maxHits * (1 - i / 4));
-    grid += `<line x1="${pad.l}" y1="${y}" x2="${W-pad.r}" y2="${y}" stroke="#f1f5f9" stroke-width="1"/>`;
-    grid += `<text x="${pad.l-4}" y="${y+4}" text-anchor="end" fill="#94a3b8" font-size="10">${val}</text>`;
+    grid += `<line x1="${pad.l}" y1="${y}" x2="${W-pad.r}" y2="${y}" stroke="#f1f5f9" stroke-width="1"/>`
+         +  `<text x="${pad.l-4}" y="${y+4}" text-anchor="end" fill="#94a3b8" font-size="10">${Math.round(max * (1 - i / 4)).toLocaleString()}</text>`;
   }
-  const labelEvery = n <= 30 ? 4 : n <= 90 ? 14 : n <= 180 ? 28 : 60;
-  pts.forEach((p, i) => {
+  const labelEvery = n <= 31 ? 4 : n <= 90 ? 14 : n <= 180 ? 28 : 60;
+  days.forEach((d, i) => {
+    const x = pad.l + i * slot + (slot - bw) / 2;
+    let y = pad.t + iH;
+    const tip = [`${d.day}: ${d.total.toLocaleString()} views`]
+      .concat(KINDS.filter(k => d.parts[k.key]).map(k => `${k.label}: ${d.parts[k.key].toLocaleString()}`)).join("\n");
+    let seg = "";
+    KINDS.forEach(k => {
+      const v = d.parts[k.key] || 0;
+      if (!v) return;
+      const h = (v / max) * iH;
+      y -= h;
+      seg += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" fill="${k.color}"/>`;
+    });
+    // One full-height invisible rect per day carries the hover text.
+    bars += `<g>${seg}<rect x="${pad.l + i * slot}" y="${pad.t}" width="${slot}" height="${iH}" fill="transparent"><title>${tip}</title></rect></g>`;
     if (i === 0 || i === n - 1 || i % labelEvery === 0)
-      xLabels += `<text x="${p.x}" y="${H-4}" text-anchor="middle" fill="#94a3b8" font-size="9">${n > 365 ? p.day.slice(0, 7) : p.day.slice(5)}</text>`;
+      xLabels += `<text x="${x + bw / 2}" y="${H-4}" text-anchor="middle" fill="#94a3b8" font-size="9">${n > 365 ? d.day.slice(0, 7) : d.day.slice(5)}</text>`;
   });
-  svg.innerHTML =
-    `<defs><linearGradient id="aG" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#0284c7" stop-opacity=".25"/>
-      <stop offset="100%" stop-color="#0284c7" stop-opacity="0"/>
-    </linearGradient></defs>`
-    + grid + xLabels
-    + `<path d="${area}" fill="url(#aG)"/>`
-    + `<path d="${line}" fill="none" stroke="#0284c7" stroke-width="2" stroke-linejoin="round"/>`
-    + pts.map(p => `<circle cx="${p.x}" cy="${p.y}" r="${n <= 90 ? 3 : 1.5}" fill="#0284c7"><title>${p.day}: ${p.hits} views</title></circle>`).join("");
+  svg.innerHTML = grid + bars + xLabels;
+}
+
+function renderCrawlers(rows) {
+  const tbody = document.getElementById("crawlerBody");
+  if (!rows || !rows.length) {
+    tbody.innerHTML = '<tr><td colspan="4" style="color:#94a3b8;padding:.75rem;">No crawler visits counted yet (counting started 17 Dec 2026).</td></tr>';
+    return;
+  }
+  const maxH = Math.max(...rows.map(r => r.hits), 1);
+  const color = Object.fromEntries(KINDS.map(k => [k.key, k.color]));
+  tbody.innerHTML = rows.map(r => `<tr>
+      <td>${escapeHtmlAdmin(r.name || "(unnamed)")}</td>
+      <td><span style="color:${color[r.kind] || "#64748b"};font-weight:600;">${KIND_LABEL[r.kind] || r.kind}</span></td>
+      <td style="font-weight:600;">${Number(r.hits).toLocaleString()}</td>
+      <td><div class="bar-wrap"><div class="bar" style="width:${Math.round(r.hits / maxH * 100)}%; max-width:160px; background:${color[r.kind] || "#64748b"};"></div></div></td>
+    </tr>`).join("");
+}
+
+function escapeHtmlAdmin(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
 function renderLibDistrib(d) {

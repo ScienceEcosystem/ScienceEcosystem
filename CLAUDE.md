@@ -10,6 +10,37 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Page views split into people / Google / Bing / AI / other bots
+      (2026-12-17) — user saw 16,472 page views on 2026-12-16 ("how is
+      this possible, is it good news?"). page_hits counts every HTML GET
+      (only bot probes + UptimeRobot skipped), so crawlers were mixed in.
+      Render bandwidth: 10–90 MB/day until 12-14 → 440 MB (12-15) → 1.9 GB
+      (12-16), round the clock, bursty = crawlers; same days Google started
+      reading the sitemap. Paper pages link to ~400 other papers each, so
+      crawlers (Google and AI) have an endless supply of pages.
+      NEW server/visitor-kind.js visitorKind(userAgent) → people | google |
+      bing | ai-search (OAI-SearchBot, ChatGPT-User, PerplexityBot, Claude-
+      SearchBot/User…) | ai-training (GPTBot, ClaudeBot, CCBot, Bytespider,
+      Amazonbot, meta-externalagent…) | other-bot (other search engines,
+      SEO tools, link previews, scripts, HeadlessChrome; anything not
+      "Mozilla/5.0 (…" ) + the crawler's public name (whole word, no
+      version). New table page_hits_by_kind (day, kind, name, hits) filled
+      by the same middleware as page_hits (which is unchanged). The UA is
+      never stored; for people the name is empty. /api/admin/stats adds
+      traffic.kindDaily + traffic.crawlers (top 40 for the period).
+      admin.html: "Daily page views" is now stacked bars per kind with a
+      legend (totals + share of split views), days before counting grey,
+      hover per day; new "Crawlers (selected period)" table.
+      privacy.html: section 3 said "We do not log … page views" — already
+      not quite true (page_hits); now describes the anonymous daily totals
+      and the people/crawler split from the browser name (not stored).
+      Verified: classifier on 24 real UAs (incl. LinkedIn in-app browser =
+      people); local server + dev DB: 3 browser, 2 Googlebot, GPTBot,
+      ChatGPT-User, bingbot, curl → counted under the right kind, images/
+      API not counted; admin chart + table with test data, no errors, no
+      phone overflow. NEXT: after a few days of real numbers, decide on
+      robots.txt for AI-training crawlers (keep AI search ones).
+
 - [x] Altmetric badge always a grey "?" on paper pages (2026-12-17) —
       user's console: "Refused to load https://api.altmetric.com/v1/
       internal-…/doi/…?callback=_altmetric.embed_callback … script-src".
