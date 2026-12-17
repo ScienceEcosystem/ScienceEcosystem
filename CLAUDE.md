@@ -47,6 +47,9 @@ BUGS / QUICK FIXES
       Dockerfile; uv.lock); W3103727569 and the Nature SARS-CoV-2 paper
       unchanged; phone 390px fine; no page errors. paper.js → v7.7,
       service worker → se-v36.
+      Live first showed no compendium: the resolver called OpenAlex
+      without the key and Render's shared IP got nothing back → it now
+      adds OPENALEX_API_KEY to api.openalex.org calls (safeFetch).
 
 - [x] Page views split into people / Google / Bing / AI / other bots
       (2026-12-17) — user saw 16,472 page views on 2026-12-16 ("how is

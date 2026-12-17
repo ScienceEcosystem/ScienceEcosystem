@@ -23,7 +23,16 @@ const REPO_PREFIXES = {
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
+// OpenAlex throttles anonymous calls from shared hosting IPs (Render): use
+// the site's key like the /api/openalex proxy does.
+function withOpenAlexKey(url) {
+  const key = process.env.OPENALEX_API_KEY;
+  if (!key || !/^https:\/\/api\.openalex\.org\//.test(url) || /[?&]api_key=/.test(url)) return url;
+  return url + (url.includes("?") ? "&" : "?") + "api_key=" + encodeURIComponent(key);
+}
+
 async function safeFetch(url, opts = {}, timeoutMs = 8000) {
+  url = withOpenAlexKey(url);
   const controller = new AbortController();
   const tid = setTimeout(() => controller.abort(), timeoutMs);
   try {
