@@ -1670,7 +1670,15 @@ SECURITY & SESSION MANAGEMENT
 
 BROWSER EXTENSION
 
-- [x] Firefox extension port: submitted to addons.mozilla.org (2026-05-22), awaiting review
+- [x] Firefox extension port: submitted to addons.mozilla.org (2026-05-22) — APPROVED and
+      public since 2026-05-25 (https://addons.mozilla.org/firefox/addon/scienceecosystem/,
+      id extension@scienceecosystem.org) but nobody knew: the site only linked to Chrome,
+      0 daily users (checked 2026-12-17). Listing still at 0.1.2 while Chrome is 0.1.6;
+      manifest.firefox.json lacked the "storage" permission 0.1.3+ needs
+      (chrome.storage.session) → fixed, version 0.1.6, build.sh leaves store screenshots out
+      (1.7 MB → 64 KB), dist/scienceecosystem-firefox-0.1.6.zip passes web-ext lint (0/0/0).
+      Upload of 0.1.6 to AMO = user (developer hub). Homepage + About: "Add to Firefox"
+      next to "Add to Chrome"; tool finder card + README list both stores. se-v35.
 - [ ] Safari extension port (requires Xcode + Apple developer account — plan for later)
 - [x] Extension update: JTI score shown in popup (v0.1.2, 2026-05-22)
 

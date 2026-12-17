@@ -102,7 +102,7 @@ const BUILT_IN = [
     desc: 'Every topic brings together Wikipedia, key papers and authors, and live data: GBIF maps, iNaturalist, IUCN, eBird, xeno-canto, PhyloPic and Open Tree for species; UniProt, AlphaFold, STRING for proteins; WHO and World Bank for diseases and countries.',
     alsoIn: ['Biodiversity & ecology', 'Research database'], search: 'topic pages species biodiversity gbif inaturalist iucn protein alphafold who health wikipedia' },
   { name: 'Browser extension', href: 'https://chromewebstore.google.com/detail/scienceecosystem/ikeadbmhdgbfknpppbcbfggghpmmnfjp', external: true,
-    desc: 'Save papers and PDFs to your library from publisher pages, with the journal\'s JTI shown in the popup (Chrome; Firefox in review).',
+    desc: 'Save papers and PDFs to your library from publisher pages, with the journal\'s JTI shown in the popup. For Chrome and Firefox (addons.mozilla.org/firefox/addon/scienceecosystem).',
     alsoIn: ['Reference management'], search: 'browser extension chrome firefox save paper pdf connector' },
 ];
 

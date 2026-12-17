@@ -18,6 +18,8 @@ EXCLUDE=(
   "--exclude=manifest.firefox.json"
   "--exclude=.DS_Store"
   "--exclude=*.map"
+  "--exclude=Screenshot*"
+  "--exclude=store-screenshot*"
 )
 
 build_chrome() {

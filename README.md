@@ -121,7 +121,7 @@ A full reference manager in the browser:
 
 ## Browser extension
 
-The [ScienceEcosystem extension for Chrome](https://chromewebstore.google.com/detail/scienceecosystem/ikeadbmhdgbfknpppbcbfggghpmmnfjp) saves the paper you are reading — and its PDF — from any publisher site in one click (Alt+Shift+S), and shows the journal's Trust Index.
+The ScienceEcosystem extension for [Chrome](https://chromewebstore.google.com/detail/scienceecosystem/ikeadbmhdgbfknpppbcbfggghpmmnfjp) and [Firefox](https://addons.mozilla.org/firefox/addon/scienceecosystem/) saves the paper you are reading — and its PDF — from any publisher site in one click (Alt+Shift+S), and shows the journal's Trust Index.
 
 ## For AI assistants (MCP)
 
