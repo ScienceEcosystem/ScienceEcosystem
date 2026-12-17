@@ -386,6 +386,24 @@
     if (s.includes("osf.io")) return "OSF";
     return "";
   }
+  // owner/name of a GitHub link, also for deep links (…/tree/main/examples)
+  var _GH_RESERVED = /^(orgs|sponsors|topics|marketplace|settings|features|about|collections|search|apps|login|users)$/i;
+  function ghRepoFromUrl(url){
+    var m = String(url||"").match(/^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[\/#?].*)?$/i);
+    if (!m || _GH_RESERVED.test(m[1])) return "";
+    return m[1] + "/" + m[2];
+  }
+  // One request per repo per page view, shared by the code chips and the
+  // reproducibility score (/api/integrations/code: archive, Binder, files).
+  var _codeInfo = Object.create(null);
+  function codeInfo(repo){
+    var k = String(repo).toLowerCase();
+    if (!_codeInfo[k]) _codeInfo[k] = fetch("/api/integrations/code?repo=" + encodeURIComponent(repo))
+      .then(function(r){ return r.ok ? r.json() : (r.status === 404 ? { missing: true } : null); })
+      .catch(function(){ return null; });
+    return _codeInfo[k];
+  }
+
   function classifyROKind(str){
     var s = String(str||"").toLowerCase();
     if (s.includes("software") || s.includes("code")) return "Software";
@@ -1142,13 +1160,34 @@
       "Opinion/Commentary": "For opinion pieces, we assess accessibility:<br>• Open access (50%)<br>• Citations available (50%)",
       "Editorial/Opinion": "For opinion pieces, we assess accessibility:<br>• Open access (50%)<br>• Citations available (50%)",
       "Theoretical Work": "For theoretical work, we assess proof availability:<br>• Open access PDF (40%)<br>• Supplementary materials (60%)",
-      "Computational Study": "For computational studies, code is critical:<br>• Open access PDF (15%)<br>• Code available (50%)<br>• Documentation (20%)<br>• Environment specs (15%)",
-      "Research Article": "For empirical research:<br>• Open access PDF (20%)<br>• Public data (30%)<br>• Public code (30%)<br>• Documentation (10%)<br>• Environment specs (10%)"
+      "Computational Study": "For computational studies, code is critical:<br>• Open access PDF (15%)<br>• Code available (50%)<br>• Documentation (20%)<br>• Environment specs (15%)<br><br>Documentation and environment specs are read from the files in the main folder of each linked GitHub repository (README, docs/, Dockerfile, conda/pip/uv/renv/Cargo files, lock files, dev containers, Nix, Calkit, DVC…).",
+      "Research Article": "For empirical research:<br>• Open access PDF (20%)<br>• Public data (30%)<br>• Public code (30%)<br>• Documentation (10%)<br>• Environment specs (10%)<br><br>Documentation and environment specs are read from the files in the main folder of each linked GitHub repository."
     };
     return explanations[paperType] || explanations["Research Article"];
   }
 
-  function calculateReproducibilityScore(paperData, researchObjects){
+  // Documentation / environment specs come from the code repositories'
+  // actual files (GitHub issue #1) — not from words in the link text, which
+  // almost never contain "readme" or "docker". repoInfo: null while the
+  // GitHub check runs, then { byRepo: {repo: files|null} }.
+  function repoFilesCheck(ghRepos, repoInfo, key, heuristic){
+    if (heuristic) return { status:"yes", detail:"" };
+    if (!ghRepos.length) return { status:"partial", detail:"not checked: the code isn't on GitHub" };
+    if (!repoInfo) return { status:"partial", detail:"checking the repository…" };
+    var parts = [], unchecked = 0;
+    ghRepos.forEach(function(repo){
+      var f = repoInfo.byRepo[repo];
+      if (!f) { unchecked++; return; }
+      var names = (f[key] || []).slice();
+      if (key === "env") names.sort(function(a, b){ return (/lock/i.test(b) ? 1 : 0) - (/lock/i.test(a) ? 1 : 0); });
+      if (names.length) parts.push((ghRepos.length > 1 ? repo.split("/")[1] + ": " : "") + names.slice(0, 3).join(", ") + (names.length > 3 ? " …" : ""));
+    });
+    if (parts.length) return { status:"yes", detail: parts.slice(0, 2).join(" · ") + (parts.length > 2 ? " · +" + (parts.length - 2) + " more" : "") };
+    if (unchecked === ghRepos.length) return { status:"partial", detail:"couldn't reach GitHub just now" };
+    return { status:"no", detail: key === "env" ? "no environment or lock file in the repository's main folder" : "no README or docs in the repository's main folder" };
+  }
+
+  function calculateReproducibilityScore(paperData, researchObjects, repoInfo){
     var score = 0;
     var checks = [];
     var paperType = detectPaperType(paperData);
@@ -1195,6 +1234,16 @@
       return false;
     });
 
+    var ghRepos = [];
+    codeRepos.forEach(function(r){ var g = ghRepoFromUrl(r && r.url); if (g && ghRepos.indexOf(g) < 0) ghRepos.push(g); });
+    ghRepos = ghRepos.slice(0, 4);
+    function textHint(words){
+      return codeRepos.some(function(r){
+        var t = String(r?.title || "").toLowerCase() + " " + String(r?.url || "").toLowerCase();
+        return words.some(function(w){ return t.includes(w); });
+      });
+    }
+
     if (paperType.category === "review" || paperType.category === "opinion") {
       if (hasOpenAccess) { score += 50; checks.push({ label:"Open access", status:"yes", icon:"✅ " }); }
       else { checks.push({ label:"Open access", status:"no", icon:"X" }); }
@@ -1221,22 +1270,16 @@
       var hasCode = codeRepos.length > 0;
       if (hasCode) { score += 50; checks.push({ label:"Code available", status:"yes", icon:"✅ " }); }
       else { checks.push({ label:"Code available", status:"no", icon:"X" }); }
-      var hasReadme = codeRepos.some(function(r){
-        var t = String(r?.title || "").toLowerCase();
-        var u = String(r?.url || "").toLowerCase();
-        return t.includes("readme") || u.includes("readme") || u.includes("documentation");
-      });
-      if (hasReadme) { score += 20; checks.push({ label:"Documentation", status:"yes", icon:"✅ " }); }
-      else if (hasCode) { checks.push({ label:"Documentation", status:"partial", icon:"~" }); }
-      var hasEnv = codeRepos.some(function(r){
-        var t = String(r?.title || "").toLowerCase();
-        var u = String(r?.url || "").toLowerCase();
-        return t.includes("docker") || t.includes("conda") || t.includes("requirements") || u.includes("docker") || u.includes("conda") || u.includes("requirements");
-      });
-      if (hasEnv) { score += 15; checks.push({ label:"Environment specs", status:"yes", icon:"✅ " }); }
-      else if (hasCode) { checks.push({ label:"Environment specs", status:"no", icon:"X" }); }
+      if (hasCode) {
+        var doc3 = repoFilesCheck(ghRepos, repoInfo, "docs", textHint(["readme","documentation"]));
+        if (doc3.status === "yes") score += 20;
+        checks.push({ label:"Documentation", status: doc3.status, detail: doc3.detail });
+        var env3 = repoFilesCheck(ghRepos, repoInfo, "env", textHint(["docker","conda","requirements"]));
+        if (env3.status === "yes") score += 15;
+        checks.push({ label:"Environment specs", status: env3.status, detail: env3.detail });
+      }
       var g3 = gradeFromPercent(score);
-      return { score: score, grade: g3.grade, color: g3.color, checks: checks, paperType: paperType.label, note: "Computational study: code availability is critical." };
+      return { score: score, grade: g3.grade, color: g3.color, checks: checks, paperType: paperType.label, ghRepos: ghRepos, note: "Computational study: code availability is critical." };
     }
 
     if (hasOpenAccess) { score += 20; checks.push({ label:"Open access PDF", status:"yes", icon:"✅ " }); }
@@ -1250,28 +1293,31 @@
     if (hasCode2) { score += 30; checks.push({ label:"Code available", status:"yes", icon:"✅ " }); }
     else { checks.push({ label:"Code available", status:"no", icon:"X" }); }
 
-    var hasDocs2 = codeRepos.some(function(r){
-      var t = String(r?.title || "").toLowerCase();
-      var u = String(r?.url || "").toLowerCase();
-      return t.includes("readme") || u.includes("readme") || u.includes("documentation");
-    });
-    if (hasDocs2) { score += 10; checks.push({ label:"Documentation", status:"yes", icon:"✅ " }); }
-
-    var hasEnv2 = codeRepos.some(function(r){
-      var t = String(r?.title || "").toLowerCase();
-      var u = String(r?.url || "").toLowerCase();
-      return t.includes("docker") || t.includes("conda") || t.includes("requirements") || u.includes("docker") || u.includes("conda") || u.includes("requirements");
-    });
-    if (hasEnv2) { score += 10; checks.push({ label:"Environment specs", status:"yes", icon:"✅ " }); }
+    if (hasCode2) {
+      var doc4 = repoFilesCheck(ghRepos, repoInfo, "docs", textHint(["readme","documentation"]));
+      if (doc4.status === "yes") score += 10;
+      checks.push({ label:"Documentation", status: doc4.status, detail: doc4.detail });
+      var env4 = repoFilesCheck(ghRepos, repoInfo, "env", textHint(["docker","conda","requirements"]));
+      if (env4.status === "yes") score += 10;
+      checks.push({ label:"Environment specs", status: env4.status, detail: env4.detail });
+    }
 
     var g4 = gradeFromPercent(score);
-    return { score: score, grade: g4.grade, color: g4.color, checks: checks, paperType: paperType.label, note: null };
+    return { score: score, grade: g4.grade, color: g4.color, checks: checks, paperType: paperType.label, ghRepos: ghRepos, note: null };
   }
 
-  function renderReproducibilityScore(paperData, researchObjects){
+  function renderReproducibilityScore(paperData, researchObjects, repoInfo){
     var block = $("reproducibilityBlock");
     if (!block) return;
-    var result = calculateReproducibilityScore(paperData, researchObjects);
+    var result = calculateReproducibilityScore(paperData, researchObjects, repoInfo);
+    // First draw shows "checking the repository…"; redraw once GitHub answered.
+    if (!repoInfo && result.ghRepos && result.ghRepos.length) {
+      Promise.all(result.ghRepos.map(function(repo){ return codeInfo(repo); })).then(function(list){
+        var byRepo = {};
+        result.ghRepos.forEach(function(repo, i){ byRepo[repo] = (list[i] && list[i].files) || null; });
+        if (__CURRENT_PAPER__ === paperData) renderReproducibilityScore(paperData, researchObjects, { byRepo: byRepo });
+      });
+    }
 
     block.innerHTML = '' +
       (result.paperType ? '<p style="font-size:0.85rem; color:#666; margin-bottom:0.5rem; text-align:center;"><strong>Paper type:</strong> '+escapeHtml(result.paperType)+'</p>' : '') +
@@ -1287,7 +1333,9 @@
         result.checks.map(function(check){ return '' +
           '<div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.5rem;">' +
             statusMark(check.status) +
-            '<span style="flex:1; color:'+(check.status==="yes" ? "#333" : "#6b7280")+';">'+escapeHtml(check.label)+'</span>' +
+            '<span style="flex:1; color:'+(check.status==="yes" ? "#333" : "#6b7280")+';">'+escapeHtml(check.label) +
+              (check.detail ? '<span style="display:block; font-size:.8rem; color:#6b7280; word-break:break-word;">'+escapeHtml(check.detail)+'</span>' : '') +
+            '</span>' +
           '</div>'; }).join('') +
       '</div>' +
       '<details style="margin-top:1rem;">' +
@@ -2043,7 +2091,7 @@
       var gh = (x.provenance === "GitHub" && x.stars !== undefined)
         ? (' <span class="muted">★ ' + x.stars + (x.language ? (" · " + escapeHtml(x.language)) : "") + '</span>')
         : '';
-      var ghRepo = (String(url).match(/^https?:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?(?:[#?].*)?$/) || [])[1] || "";
+      var ghRepo = ghRepoFromUrl(url);
       rows.push('<li class="ro-item"'+(ghRepo ? ' data-gh-repo="'+escapeHtml(ghRepo)+'"' : '')+'>'+conf+typ+' <a href="'+escapeHtml(url)+'" target="_blank" rel="noopener">'+escapeHtml(x.title || x.doi || "Item")+'</a>'+ver+lic+doi+gh+' '+prov+repo+'</li>');
     }
     var suppHtml = "";
@@ -2173,9 +2221,8 @@
     items.forEach(async function(li){
       var repo = li.getAttribute("data-gh-repo");
       try {
-        var r = await fetch("/api/integrations/code?repo=" + encodeURIComponent(repo));
-        if (!r.ok) return;
-        var d = await r.json();
+        var d = await codeInfo(repo);
+        if (!d || d.missing) return;
         var bits = [];
         if (d.swh && d.swh.archived === true) {
           var when = d.swh.lastVisit ? String(d.swh.lastVisit).slice(0,10) : "";

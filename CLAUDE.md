@@ -10,6 +10,44 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Reproducibility score: docs/env specs never checked (2026-12-17)
+      — first GitHub issue (ScienceEcosystem#1, Pete Bachant, Calkit
+      developer): W7164347296 (BOOM and Babamul, PASP) has a fully
+      reproducible Calkit compendium on CaltechDATA (10.22002/xkxga-
+      41b84, cited in the paper) with env specs + locks, but the score
+      said Documentation "–" and Environment specs "✕" (65%).
+      Causes: (1) "Documentation"/"Environment specs" only looked for
+      the words readme/docker/conda/requirements in the LINK's title or
+      URL — a normal github.com/owner/repo link never has them, so
+      nearly every paper failed both. (2) Cited deposits only counted
+      for 6 DOI prefixes (CaltechDATA missing) and only the first 50
+      references (this paper has 59).
+      NOW: /api/integrations/code (server/integrations.js) also returns
+      files {env, locks, docs} from the repo's top folder: env = conda/
+      pip/uv/poetry/pixi/renv/Julia/Cargo/go/npm/… files, Dockerfiles,
+      compose, .devcontainer/, Nix/Guix/Spack, Apptainer, Calkit, DVC,
+      Snakemake/Nextflow; docs = README*, docs/, mkdocs, CITATION.cff,
+      notebooks/, examples/, vignettes/. Optional GITHUB_TOKEN env var
+      (unset: 60 GitHub calls/hour; results cached 3 days, failures 30
+      min). paper.js: score reads those files for up to 4 linked GitHub
+      repos (draws "checking the repository…", then redraws) and lists
+      what it found; GitHub unreachable → "couldn't reach GitHub" (–),
+      code not on GitHub → "not checked" (–), never a false ✕. Research
+      articles show both rows too when code exists. Code chips share
+      the same request (codeInfo()); deep links (…/tree/main/examples)
+      now count as the repo. artifacts-resolver.js: all references (up
+      to 200, batches of 50), 9 more repository prefixes (CaltechDATA,
+      4TU, Dryad legacy, Mendeley Data, Code Ocean, PANGAEA, OpenNeuro,
+      DataverseNL, CSIRO) + any reference OpenAlex types dataset/
+      software; a cited DataCite deposit's relatedIdentifiers → its
+      GitHub/GitLab repo is listed too, and a deposit that archives code
+      / "reproduce the results" counts as Software. Verified locally:
+      this paper → compendium + boom-paper repo found, 100% with files
+      listed (dvc.lock, .devcontainer/, calkit.yaml; Cargo.lock,
+      Dockerfile; uv.lock); W3103727569 and the Nature SARS-CoV-2 paper
+      unchanged; phone 390px fine; no page errors. paper.js → v7.7,
+      service worker → se-v36.
+
 - [x] Page views split into people / Google / Bing / AI / other bots
       (2026-12-17) — user saw 16,472 page views on 2026-12-16 ("how is
       this possible, is it good news?"). page_hits counts every HTML GET

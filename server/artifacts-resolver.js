@@ -9,7 +9,16 @@ const REPO_PREFIXES = {
   "10.15468": { name: "GBIF", url: "https://www.gbif.org/", type: "Dataset" },
   "10.26008": { name: "Dryad", url: "https://datadryad.org/", type: "Dataset" },
   "10.48550": { name: "arXiv", url: "https://arxiv.org/", type: "Preprint" },
-  "10.25080": { name: "SciPy Proceedings", url: "https://proceedings.scipy.org/", type: "Software" }
+  "10.25080": { name: "SciPy Proceedings", url: "https://proceedings.scipy.org/", type: "Software" },
+  "10.22002": { name: "CaltechDATA", url: "https://data.caltech.edu/", type: "auto" },
+  "10.4121": { name: "4TU.ResearchData", url: "https://data.4tu.nl/", type: "auto" },
+  "10.5061": { name: "Dryad", url: "https://datadryad.org/", type: "Dataset" },
+  "10.17632": { name: "Mendeley Data", url: "https://data.mendeley.com/", type: "auto" },
+  "10.24433": { name: "Code Ocean", url: "https://codeocean.com/", type: "Software" },
+  "10.1594": { name: "PANGAEA", url: "https://www.pangaea.de/", type: "Dataset" },
+  "10.18150": { name: "OpenNeuro", url: "https://openneuro.org/", type: "Dataset" },
+  "10.34894": { name: "DataverseNL", url: "https://dataverse.nl/", type: "auto" },
+  "10.25919": { name: "CSIRO Data Access Portal", url: "https://data.csiro.au/", type: "auto" }
 };
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
@@ -184,37 +193,67 @@ async function fetchCrossrefRelations(doi) {
   return out;
 }
 
+// The paper's own reference list (OpenAlex referenced_works): deposits on
+// known data/code repositories, plus anything OpenAlex itself types as a
+// dataset or software. A cited DataCite deposit that points at its code
+// (relatedIdentifiers → GitHub/GitLab, e.g. a Calkit/Zenodo compendium)
+// also brings that repository in, so the paper page can check its files.
+const CODE_HOST_RE = /^https?:\/\/(www\.)?(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)\/[^/\s]+\/[^/\s#?]+/i;
+async function codeLinksOfDeposit(doi) {
+  const rec = await safeFetch(`https://api.datacite.org/dois/${encodeURIComponent(doi)}`, {}, 6000);
+  const a = rec?.data?.attributes;
+  if (!a) return { typeGeneral: "", repos: [], about: "" };
+  const repos = (a.relatedIdentifiers || [])
+    .map(r => String(r.relatedIdentifier || ""))
+    .map(u => (u.match(CODE_HOST_RE) || [])[0])
+    .filter(Boolean)
+    .map(u => u.replace(/\.git$/i, ""));
+  const about = [(a.descriptions || []).map(d => d.description || "").join(" "), a.types?.resourceType || ""].join(" ");
+  return { typeGeneral: String(a.types?.resourceTypeGeneral || "").toLowerCase(), repos: [...new Set(repos)], about };
+}
+
 async function fetchOpenAlexCitedRepos(openAlexId) {
   if (!openAlexId) return [];
   const id = String(openAlexId).replace(/^https?:\/\/openalex\.org\//i, "");
   const data = await safeFetch(`https://api.openalex.org/works/${encodeURIComponent(id)}?select=referenced_works,doi&mailto=info@scienceecosystem.org`);
-  const refs = data?.referenced_works;
-  if (!refs?.length) return [];
+  const refs = (data?.referenced_works || []).slice(0, 200);
+  if (!refs.length) return [];
 
   const BATCH = 50;
-  const slice = refs.slice(0, BATCH);
-  const ids = slice.map(r => `https://openalex.org/${String(r).split("/").pop()}`).join("|");
-  const batch = await safeFetch(`https://api.openalex.org/works?filter=ids.openalex:${encodeURIComponent(ids)}&select=id,doi,display_name,type&per_page=${BATCH}&mailto=info@scienceecosystem.org`);
-  if (!batch?.results?.length) return [];
+  const batches = [];
+  for (let i = 0; i < refs.length; i += BATCH) batches.push(refs.slice(i, i + BATCH));
+  const results = (await Promise.all(batches.map(slice => {
+    const ids = slice.map(r => `https://openalex.org/${String(r).split("/").pop()}`).join("|");
+    return safeFetch(`https://api.openalex.org/works?filter=ids.openalex:${encodeURIComponent(ids)}&select=id,doi,display_name,type&per_page=${BATCH}&mailto=info@scienceecosystem.org`);
+  }))).flatMap(b => b?.results || []);
 
-  const out = [];
-  for (const w of batch.results) {
+  const picked = [];
+  for (const w of results) {
     const doi = normDOI(w.doi || "");
     if (!doi) continue;
-    const prefix = doiPrefix(doi);
-    const repo = REPO_PREFIXES[prefix];
-    if (!repo) continue;
-    const type = repo.type === "auto" ? classifyType(w.type || w.display_name || "") : repo.type;
-    out.push({
-      source: repo.name,
-      type,
-      title: w.display_name || doi,
-      doi,
-      url: `https://doi.org/${doi}`,
-      repository: repo.name,
-      confidence: 80
-    });
+    const repo = REPO_PREFIXES[doiPrefix(doi)];
+    const oaType = String(w.type || "").toLowerCase();
+    if (!repo && oaType !== "dataset" && oaType !== "software") continue;
+    if (repo && repo.type === "Preprint") continue; // arXiv: a paper, not a research object
+    picked.push({ w, doi, repo, oaType });
   }
+
+  const out = [];
+  await Promise.all(picked.slice(0, 12).map(async ({ w, doi, repo, oaType }) => {
+    const dc = await codeLinksOfDeposit(doi);
+    let type = repo && repo.type !== "auto" ? repo.type
+      : oaType === "software" || dc.typeGeneral === "software" ? "Software"
+      : oaType === "dataset" || dc.typeGeneral === "dataset" ? "Dataset"
+      : classifyType(w.display_name || "");
+    // A deposit that archives a code repository / says it reproduces the
+    // results is code, whatever its generic type says ("Other" here).
+    if (type !== "Software" && dc.repos.length && /reproduc|compendium|\bcode\b|software|script|analysis|pipeline/i.test(dc.about)) type = "Software";
+    const name = repo?.name || "";
+    out.push({ source: name ? `Cited (${name})` : "Cited in paper", type, title: w.display_name || doi, doi, url: `https://doi.org/${doi}`, repository: name, confidence: 80 });
+    for (const u of dc.repos) {
+      out.push({ source: `Linked from ${name || "cited deposit"}`, type: "Software", title: u.replace(/^https?:\/\/(www\.)?/i, ""), doi: "", url: u, repository: /github\.com/i.test(u) ? "GitHub" : /gitlab\.com/i.test(u) ? "GitLab" : "", confidence: 80 });
+    }
+  }));
   return out;
 }
 

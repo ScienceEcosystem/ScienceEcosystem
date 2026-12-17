@@ -172,11 +172,36 @@ const BINDER_FILES = {
   "runtime.txt": "runtime", "apt.txt": "apt", "postBuild": "postBuild", "Dockerfile": "Docker",
 };
 
+// What the reproducibility score looks for in a repo's top level. Reported
+// by name so the paper page can say what it found (GitHub issue #1: a Calkit
+// compendium with a dev container, dvc.lock and calkit.yaml scored "no
+// environment specs" because the old check only read the link's own text).
+const ENV_FILE_RE = new RegExp("^(" + [
+  "environment[-_.\\w]*\\.ya?ml", "conda[-_.\\w]*\\.ya?ml", "requirements[-_.\\w]*\\.(txt|in)",
+  "Pipfile(\\.lock)?", "pyproject\\.toml", "setup\\.py", "setup\\.cfg", "poetry\\.lock", "uv\\.lock", "pixi\\.(toml|lock)",
+  "install\\.R", "DESCRIPTION", "renv\\.lock", "Project\\.toml", "Manifest\\.toml",
+  "Cargo\\.toml", "Cargo\\.lock", "go\\.mod", "go\\.sum", "Gemfile(\\.lock)?", "package\\.json",
+  "package-lock\\.json", "yarn\\.lock", "pnpm-lock\\.yaml", "composer\\.(json|lock)", "pom\\.xml", "build\\.gradle(\\.kts)?",
+  "runtime\\.txt", "apt\\.txt", "postBuild",
+  "Dockerfile[-_.\\w]*", "[-_.\\w]*\\.Dockerfile", "(docker-)?compose[-_.\\w]*\\.ya?ml", "Containerfile",
+  "Singularity[-_.\\w]*", "[-_.\\w]*\\.def", "Apptainer[-_.\\w]*",
+  "flake\\.nix", "flake\\.lock", "shell\\.nix", "default\\.nix", "guix\\.scm", "manifest\\.scm", "spack\\.ya?ml",
+  "calkit\\.ya?ml", "dvc\\.ya?ml", "dvc\\.lock", "Snakefile", "nextflow\\.config", "renku\\.ini",
+].join("|") + ")$", "i");
+const ENV_DIRS = [".devcontainer", "binder", ".binder", "requirements", "env", "envs", "environment", "docker", ".renku", ".calkit"];
+const LOCK_FILE_RE = /(\.lock|lock\.ya?ml|-lock\.json|^go\.sum|^Manifest\.toml)$/i;
+const DOC_FILE_RE = /^(readme|vignette|tutorial)([-_.\w]*)$|^mkdocs\.ya?ml$|^CITATION\.cff$/i;
+const DOC_DIRS = ["docs", "doc", "documentation", "vignettes", "notebooks", "examples", "tutorials"];
+const GH_HEADERS = () => ({
+  Accept: "application/vnd.github+json",
+  ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
+});
+
 router.get("/api/integrations/code", cached(
   (req) => {
     const repo = String(req.query.repo || "").trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/\/+$/, "");
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) throw new Error("repo must be owner/name");
-    return `code:${repo.toLowerCase()}`;
+    return `code2:${repo.toLowerCase()}`;
   },
   async (req) => {
     const repo = String(req.query.repo || "").trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/\/+$/, "");
@@ -188,21 +213,28 @@ router.get("/api/integrations/code", cached(
         : { archived: false, saveUrl: "https://archive.softwareheritage.org/save/" })
       .catch((e) => ({ archived: null, error: e.status === 429 ? "rate limited" : "unavailable" }));
 
-    const ghP = getJSON(`https://api.github.com/repos/${repo}/contents/`, { timeoutMs: 8000, headers: { Accept: "application/vnd.github+json" } })
+    const ghP = getJSON(`https://api.github.com/repos/${repo}/contents/`, { timeoutMs: 8000, headers: GH_HEADERS() })
       .then((list) => {
         if (!Array.isArray(list)) return { exists: false };
+        const files = list.filter((x) => x.type !== "dir").map((x) => x.name);
         const names = list.map((x) => x.name);
         const dirs = new Set(list.filter((x) => x.type === "dir").map((x) => x.name));
         const config = names.filter((n) => BINDER_FILES[n]).map((n) => n);
         if (dirs.has("binder") || dirs.has(".binder")) config.unshift(dirs.has("binder") ? "binder/" : ".binder/");
         const notebooks = names.filter((n) => /\.(ipynb|Rmd|qmd)$/i.test(n)).length;
         const isR = names.includes("DESCRIPTION") || names.includes("install.R") || names.includes("renv.lock") || names.some((n) => /\.(Rproj|Rmd)$/i.test(n));
-        return { exists: true, config, notebooks, isR };
+        const env = [...ENV_DIRS.filter((d) => dirs.has(d)).map((d) => d + "/"), ...files.filter((n) => ENV_FILE_RE.test(n))];
+        const locks = files.filter((n) => LOCK_FILE_RE.test(n));
+        const docs = [...files.filter((n) => DOC_FILE_RE.test(n)), ...DOC_DIRS.filter((d) => dirs.has(d)).map((d) => d + "/")];
+        return { exists: true, config, notebooks, isR, env, locks, docs };
       })
       .catch((e) => (e.status === 404 ? { exists: false } : { exists: null }));
 
     const [swh, gh] = await Promise.all([swhP, ghP]);
     if (gh.exists === false && swh.archived === false) return null; // no such repo anywhere
+    // GitHub didn't answer (rate limit/outage): say so, and don't keep the
+    // half answer for days — the page shows "couldn't check", not "missing".
+    const files = gh.exists ? { env: gh.env, locks: gh.locks, docs: gh.docs } : null;
 
     let binder = null;
     if (gh.exists && (gh.config.length || gh.notebooks)) {
@@ -216,10 +248,10 @@ router.get("/api/integrations/code", cached(
         ready: gh.config.length > 0,
       };
     }
-    return { repo, url: origin, swh, binder };
+    return { repo, url: origin, swh, binder, files };
   },
   // Repo state changes; a rate-limited answer should not stick for a week
-  (val) => (!val ? DAY : (val.swh?.archived === null ? 30 * 60 * 1000 : 3 * DAY)),
+  (val) => (!val ? DAY : (val.swh?.archived === null || !val.files ? 30 * 60 * 1000 : 3 * DAY)),
 ));
 
 // ───────────────────────────── AlphaFold ─────────────────────────────
