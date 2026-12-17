@@ -23,6 +23,7 @@
 import express from "express";
 import { sanitizeCsl } from "./cite.js";
 import { crossrefFetch } from "./crossref.js";
+import { BoundedCache } from "./memcache.js";
 
 const MAILTO = process.env.OPENALEX_MAILTO || "info@scienceecosystem.org";
 const OPENALEX = process.env.OPENALEX_BASE || "https://api.openalex.org";
@@ -30,7 +31,7 @@ const OPENALEX_API_KEY = process.env.OPENALEX_API_KEY || "";
 const MAX_REFS = 10;            // per request — the page sends batches
 const MAX_REF_LENGTH = 2000;
 const TIMEOUT_MS = 10000;
-const CACHE = new Map();
+const CACHE = new BoundedCache({ name: "refcheck", maxEntries: 3000, maxBytes: 4 * 1024 * 1024 });
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_MAX = 5000;
 

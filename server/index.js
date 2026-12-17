@@ -28,6 +28,7 @@ import paperRoutes from "../routes/paper.js";
 import citeRoutes, { citeDoi, CiteError, crossrefCsl } from "./cite.js";
 import refcheckRoutes from "./refcheck.js";
 import integrationRoutes from "./integrations.js";
+import { BoundedCache, memoryReport } from "./memcache.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1348,7 +1349,7 @@ const OPENALEX_API_KEY = process.env.OPENALEX_API_KEY || "";
 const OPENALEX_MAILTO = process.env.OPENALEX_MAILTO || "info@scienceecosystem.org";
 const OPENALEX_TIMEOUT_MS = Number(process.env.OPENALEX_TIMEOUT_MS) || 10000;
 const UNPAYWALL_EMAIL = "scienceecosystem@icloud.com";
-const OA_CACHE = new Map();
+const OA_CACHE = new BoundedCache({ name: "oa", maxEntries: 3000, maxBytes: 12 * 1024 * 1024 });
 const OA_TTL_MS = 24 * 60 * 60 * 1000;
 
 async function fetchJSON(url) {
@@ -1957,7 +1958,9 @@ app.use("/mcp",             rateLimiter(60_000, 60)); // per-IP; a single agent 
 // on successful responses also means concurrent visitors hitting the same
 // query (e.g. two people loading the same popular paper) share one upstream
 // call instead of each spending their own slice of the rate limit.
-const OPENALEX_PROXY_CACHE = new Map();
+// Bounded: one "cited by" page is ~0.5 MB of text and a paper page asks for
+// several; unbounded, a crawler rendering paper pages filled the heap.
+const OPENALEX_PROXY_CACHE = new BoundedCache({ name: "openalex-proxy", maxEntries: 400, maxBytes: 24 * 1024 * 1024, maxItemBytes: 1.5 * 1024 * 1024 });
 const OPENALEX_PROXY_TTL_MS = 5 * 60 * 1000; // short — citation counts etc. do shift
 
 app.get(/^\/api\/openalex\/(.*)$/, async (req, res) => {
@@ -2351,7 +2354,7 @@ app.use("/ocr/lang", express.static(path.join(__dirname, "..", "node_modules", "
 // If OpenAlex is slow or down, the untouched template goes out — never a
 // broken page.
 const SITE_ORIGIN = "https://scienceecosystem.org";
-const PAPER_META_CACHE = new Map();
+const PAPER_META_CACHE = new BoundedCache({ name: "paper-meta", maxEntries: 3000, maxBytes: 12 * 1024 * 1024 });
 const PAPER_META_TTL_MS = 24 * 60 * 60 * 1000;
 const PAPER_META_MAX = 5000;
 const PAPER_META_TIMEOUT_MS = 2500;
@@ -7565,7 +7568,7 @@ app.post("/api/items/:id/refresh", async (req, res) => {
 // Library of Congress catalogue first (MODS over SRU: place, publisher,
 // edition, page count), then Open Library for what's still missing. Both
 // free, no key. Cached in memory 30 days (misses 1 day).
-const ISBN_CACHE = new Map();
+const ISBN_CACHE = new BoundedCache({ name: "isbn", maxEntries: 3000, maxBytes: 2 * 1024 * 1024 });
 async function isbnBookDetails(isbnRaw) {
   const isbn = String(isbnRaw || "").replace(/[^0-9Xx]/g, "");
   if (isbn.length !== 10 && isbn.length !== 13) return null;
@@ -8270,3 +8273,7 @@ app.listen(PORT, () => {
   const host = NODE_ENV === "production" ? "https://scienceecosystem.org" : `http://localhost:${PORT}`;
   console.log(`ScienceEcosystem server (Postgres) running at ${host}`);
 });
+
+// One line every 10 minutes in the Render log: memory and each cache's size,
+// so the next out-of-memory restart shows what was growing.
+setInterval(() => console.log(memoryReport()), 10 * 60 * 1000).unref();

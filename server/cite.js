@@ -19,6 +19,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import CSL from "citeproc";
 import { crossrefFetch } from "./crossref.js";
+import { BoundedCache } from "./memcache.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CSL_DIR = path.join(__dirname, "../assets/csl");
@@ -34,8 +35,8 @@ export const BUNDLED_STYLES = {
 };
 
 const LOCALE = fs.readFileSync(path.join(CSL_DIR, "locales/locales-en-US.xml"), "utf8");
-const STYLE_CACHE = new Map();    // style key or URL -> style XML
-const CROSSREF_CACHE = new Map(); // doi -> { value, expiresAt }
+const STYLE_CACHE = new BoundedCache({ name: "csl-style", maxEntries: 100, maxBytes: 8 * 1024 * 1024 });    // style key or URL -> style XML
+const CROSSREF_CACHE = new BoundedCache({ name: "crossref", maxEntries: 3000, maxBytes: 8 * 1024 * 1024 }); // doi -> { value, expiresAt }
 const TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_ITEMS = 2000;           // a whole library view
 const MAX_CROSSREF_LOOKUPS = 50;  // beyond this, specs fall back to the CSL they were sent with

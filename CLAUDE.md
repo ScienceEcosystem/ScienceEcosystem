@@ -10,6 +10,45 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Server out of memory, restarting every 15–30 min (2026-12-17) —
+      Render emailed "exceeded its memory limit". Events: 16 crashes since
+      2026-12-16 05:00 UTC (oomKilled 512Mi / exit 134 = "JavaScript heap
+      out of memory", heap ≈254 MB after 19 min up). Memory before
+      2026-12-15 never above ~175 MB; since 2026-12-14 the instance is busy
+      every hour (free plan no longer sleeps → nothing clears memory).
+      CAUSE: in-memory caches with no size limit. Main one: the OpenAlex
+      proxy cache (/api/openalex, every OpenAlex call the site makes) kept
+      each answer 5–15 min — one "cited by" page (per_page=200) is 0.5–11
+      MB of text (huge-collaboration author lists); measured 54 such pages
+      = 297 MB. A crawler rendering paper pages fills the heap. Also
+      unbounded: OA_CACHE, Crossref (30 days), citation contexts, CSL
+      styles, journal CSL files, integrity; integrations held up to 5000
+      AlphaFold models (≤1.5 MB) / STRING PNGs for 7 days. Second path:
+      every paper page with an OA PDF calls /api/pdf/extract (dataset
+      DOIs) → the server downloaded the whole PDF (no size limit, several
+      copies in memory) and then failed anyway: GROBID's public instance
+      has a self-signed certificate since ~2026-12-16.
+      FIX: NEW server/memcache.js BoundedCache — drop-in Map with
+      maxEntries + maxBytes (rough size: strings 2 B/char, Buffers,
+      else JSON length), least recently used dropped first, items over
+      maxItemBytes not cached, expired entries (expiresAt/exp) swept
+      every 5 min. Every cache above uses it (~100 MB in total at most;
+      proxy 24 MB, items ≤1.5 MB). /api/pdf/proxy streams (no buffering),
+      40 MB cap, Content-Length only when not re-compressed.
+      /api/pdf/extract: 40 MB cap, max 2 at once (else 503), results
+      cached per PDF (7 days), GROBID unreachable/5xx → paused 30 min
+      (503 at once, no PDF download; reader + paper page fall back as
+      before). Render log gets one line every 10 min: memory + each
+      cache's entries/MB (memoryReport) — check it after the next restart.
+      Verified locally: 54 big proxy answers (297 MB) → heap stayed 29–39
+      MB; unit test of the cache (LRU, byte cap, skip, sweep); proxied
+      arXiv PDF byte-identical; extract 502 then 503 in 2 ms; paper page,
+      Insulin topic (AlphaFold/STRING), PDF reader (55 refs from its own
+      fallback) work, no page errors. Not done: paper.js asks OpenAlex for
+      all fields of 200 works (up to 11 MB per page for visitors too) —
+      a select= list would shrink it, needs checking every field the
+      cards / graph / cite spec read.
+
 - [x] Hovering an author's name on a paper page showed nothing
       (2026-12-17) — user: journal and institution names show a preview
       card, author names don't. The author preview (scripts/paper.js

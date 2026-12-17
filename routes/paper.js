@@ -1,6 +1,7 @@
 import express from 'express';
 import fetch from 'node-fetch';
 import { resolveDependentStyle } from '../server/cite.js';
+import { BoundedCache } from '../server/memcache.js';
 
 const router = express.Router();
 const OPENALEX_BASE = "https://api.openalex.org";
@@ -36,6 +37,28 @@ router.get('/api/paper/:doi(*)', async (req, res, next) => {
     res.status(500).json({ error: error.message });
   }
 });
+
+// PDFs are read into memory (extract) or streamed (proxy); either way never
+// more than this — Render's instance has 512 MB in total.
+const MAX_PDF_BYTES = 40 * 1024 * 1024;
+const GROBID_PAUSE_MS = 30 * 60 * 1000;
+let grobidDownUntil = 0;
+const MAX_EXTRACTS_IN_FLIGHT = 2;
+let extractsInFlight = 0;
+const EXTRACT_CACHE = new BoundedCache({ name: 'pdf-extract', maxEntries: 500, maxBytes: 8 * 1024 * 1024 });
+
+async function readLimited(response, limit) {
+  const len = Number(response.headers.get('content-length') || 0);
+  if (len > limit) { response.body.destroy(); throw new Error('PDF too large'); }
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of response.body) {
+    total += chunk.length;
+    if (total > limit) { response.body.destroy(); throw new Error('PDF too large'); }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, total);
+}
 
 // GET /api/pdf/proxy?url=<encoded_pdf_url>
 // Proxies external PDFs to bypass CORS restrictions
@@ -105,12 +128,25 @@ router.get('/api/pdf/proxy', async (req, res) => {
 
     const contentType = response.headers.get('content-type') || 'application/pdf';
     const contentLength = response.headers.get('content-length');
+    if (contentLength && Number(contentLength) > MAX_PDF_BYTES) {
+      response.body.destroy();
+      return res.status(413).json({ error: 'PDF too large' });
+    }
     res.setHeader('Content-Type', contentType);
     res.setHeader('Access-Control-Allow-Origin', '*');
-    if (contentLength) res.setHeader('Content-Length', contentLength);
+    // node-fetch decompresses gzip/br, so the upstream length only fits an
+    // uncompressed body.
+    if (contentLength && !response.headers.get('content-encoding')) res.setHeader('Content-Length', contentLength);
 
-    const buffer = await response.arrayBuffer();
-    res.send(Buffer.from(buffer));
+    // Stream it through instead of holding the whole file in memory.
+    let sent = 0;
+    response.body.on('data', (chunk) => {
+      sent += chunk.length;
+      if (sent > MAX_PDF_BYTES) { response.body.destroy(); res.destroy(); }
+    });
+    response.body.on('error', () => { if (!res.headersSent) res.status(502).end(); else res.destroy(); });
+    req.on('close', () => response.body.destroy());
+    response.body.pipe(res);
   } catch (e) {
     console.error('PDF proxy error:', e);
     res.status(500).json({ error: 'Failed to fetch PDF' });
@@ -122,6 +158,19 @@ router.get('/api/pdf/proxy', async (req, res) => {
 router.post('/api/pdf/extract', async (req, res) => {
   const { pdfUrl } = req.body || {};
   if (!pdfUrl) return res.status(400).json({ error: 'pdfUrl required' });
+
+  // GROBID (the public science-miner instance) down: don't download the
+  // PDF just to fail — answer at once so the reader uses its own fallback.
+  if (Date.now() < grobidDownUntil) return extractFailed(res, 503);
+
+  // Every paper page with an open-access PDF calls this (to find dataset
+  // DOIs), and each call holds the whole PDF in memory a few times over —
+  // so: results cached per PDF, and at most 2 extractions at once.
+  const cacheKey = String(pdfUrl);
+  const hit = EXTRACT_CACHE.get(cacheKey);
+  if (hit && hit.expiresAt > Date.now()) return res.json(hit.value);
+  if (extractsInFlight >= MAX_EXTRACTS_IN_FLIGHT) return extractFailed(res, 503);
+  extractsInFlight++;
 
   try {
     const absoluteUrl = pdfUrl.startsWith('/')
@@ -142,7 +191,7 @@ router.post('/api/pdf/extract', async (req, res) => {
       signal: AbortSignal.timeout(25000)
     });
     if (!pdfResponse.ok) throw new Error('Failed to fetch PDF');
-    const pdfBuffer = await pdfResponse.arrayBuffer();
+    const pdfBuffer = await readLimited(pdfResponse, MAX_PDF_BYTES);
 
     const formData = new FormData();
     formData.append('input', new Blob([pdfBuffer]), 'paper.pdf');
@@ -152,18 +201,26 @@ router.post('/api/pdf/extract', async (req, res) => {
     // hang indefinitely, matters because the client's own text-layer
     // fallback (extractRefsFromTextLayer, no GROBID needed) is only ever
     // triggered by a genuine failure response — see the status code below.
-    const grobidResponse = await fetch('https://cloud.science-miner.com/grobid/api/processFulltextDocument', {
-      method: 'POST',
-      body: formData,
-      signal: AbortSignal.timeout(45000)
-    });
+    let grobidResponse;
+    try {
+      grobidResponse = await fetch('https://cloud.science-miner.com/grobid/api/processFulltextDocument', {
+        method: 'POST',
+        body: formData,
+        signal: AbortSignal.timeout(45000)
+      });
+    } catch (e) {
+      grobidDownUntil = Date.now() + GROBID_PAUSE_MS; // unreachable / bad certificate / timeout
+      throw e;
+    }
+    if (grobidResponse.status >= 500) grobidDownUntil = Date.now() + GROBID_PAUSE_MS;
     if (!grobidResponse.ok) throw new Error('GROBID processing failed: ' + grobidResponse.status);
 
     const teiXml = await grobidResponse.text();
     const parsed = parseGrobidTEI(teiXml);
+    EXTRACT_CACHE.set(cacheKey, { value: parsed, expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000 });
     res.json(parsed);
   } catch (e) {
-    console.error('PDF extraction error:', e);
+    console.error('PDF extraction error:', e && e.message ? e.message : e);
     // A non-2xx status here (not a 200 with an empty references array) is
     // load-bearing: pdf-reader.js's extractPDFReferences() only falls back
     // to its own text-layer scan (extractRefsFromTextLayer — works without
@@ -174,19 +231,27 @@ router.post('/api/pdf/extract', async (req, res) => {
     // exactly like "GROBID genuinely found zero references", so the
     // fallback never ran and every citation on the PDF silently had no
     // author-year data to match against.
-    res.status(502).json({
-      references: [],
-      figures: [],
-      tables: [],
-      metadata: {
-        totalReferences: 0,
-        totalFigures: 0,
-        totalTables: 0,
-        message: 'Reference extraction failed for this PDF.'
-      }
-    });
+    return extractFailed(res, 502);
+  } finally {
+    extractsInFlight--;
   }
 });
+
+// A non-2xx status matters: the reader only runs its own text-layer
+// reference scan when this request fails (see the comment above).
+function extractFailed(res, status) {
+  return res.status(status).json({
+    references: [],
+    figures: [],
+    tables: [],
+    metadata: {
+      totalReferences: 0,
+      totalFigures: 0,
+      totalTables: 0,
+      message: 'Reference extraction failed for this PDF.'
+    }
+  });
+}
 
 function stripTags(s) {
   return String(s || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
@@ -764,7 +829,7 @@ async function getLensImpact(doi, apiKey) {
 // In-memory cache — this endpoint fans out to 5 external APIs plus (since stance
 // classification was added) a Claude call per request; without caching, every paper
 // page view re-triggers all of that.
-const CITATION_CONTEXTS_CACHE = new Map();
+const CITATION_CONTEXTS_CACHE = new BoundedCache({ name: "citation-contexts", maxEntries: 500, maxBytes: 8 * 1024 * 1024 });
 const CITATION_CONTEXTS_TTL_MS = 6 * 60 * 60 * 1000;
 
 // GET /api/paper/citation-contexts?doi=10.xxxx
@@ -1005,7 +1070,7 @@ const CSL_TTL_MS = 30 * 24 * 60 * 60 * 1000; // a published style file rarely ch
 const JOURNAL_CSL_TTL_MS = 24 * 60 * 60 * 1000; // repo changes rarely; a day is plenty fresh
 let journalCslIndex = null; // Map<basenameSlug, path> — built once, refreshed daily
 let journalCslIndexExpiresAt = 0;
-const JOURNAL_CSL_FILE_CACHE = new Map(); // path -> { value: xmlText, expiresAt }
+const JOURNAL_CSL_FILE_CACHE = new BoundedCache({ name: "journal-csl", maxEntries: 200, maxBytes: 4 * 1024 * 1024 }); // path -> { value: xmlText, expiresAt }
 
 function slugifyJournalName(name) {
   return String(name || '')

@@ -1,8 +1,9 @@
 import fetch from "node-fetch";
+import { BoundedCache } from "./memcache.js";
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_VERSION = "v3"; // bump whenever KNOWN_PREDATORY_* lists change
-const integrityCache = new Map();
+const integrityCache = new BoundedCache({ name: "journal-integrity", maxEntries: 2000, maxBytes: 2 * 1024 * 1024 });
 
 const LEGITIMATE_JOURNALS = [
   "Nature",

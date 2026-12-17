@@ -21,12 +21,13 @@
 
 import express from "express";
 import { crossrefFetch } from "./crossref.js";
+import { BoundedCache } from "./memcache.js";
 
 const router = express.Router();
 const UA = "ScienceEcosystem/1.0 (https://scienceecosystem.org; mailto:info@scienceecosystem.org)";
 const DAY = 24 * 60 * 60 * 1000;
-const CACHE = new Map();
-const CACHE_MAX = 5000;
+// Holds AlphaFold models (≤1.5 MB) and STRING images too — bounded by size.
+const CACHE = new BoundedCache({ name: "integrations", maxEntries: 2000, maxBytes: 16 * 1024 * 1024, maxItemBytes: 3.5 * 1024 * 1024 });
 
 function cacheGet(key) {
   const hit = CACHE.get(key);
@@ -35,7 +36,6 @@ function cacheGet(key) {
   return hit.val;
 }
 function cacheSet(key, val, ttl = DAY) {
-  if (CACHE.size >= CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
   CACHE.set(key, { val, exp: Date.now() + ttl });
   return val;
 }
