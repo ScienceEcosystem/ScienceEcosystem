@@ -156,8 +156,11 @@ app.use((req, res, next) => {
     "default-src 'self'",
     // 'wasm-unsafe-eval' lets the OCR engine (Tesseract.js, /ocr/) compile
     // its WebAssembly — it only permits wasm compilation, not JS eval().
-    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://d1bxh8uas1mnw7.cloudfront.net https://embed.altmetric.com https://*.github.io https://cdn.jsdelivr.net",
-    "style-src 'self' 'unsafe-inline' https://*.github.io https://fonts.googleapis.com",
+    // api.altmetric.com: the Altmetric badge fetches its scores as JSONP (a
+    // <script> tag), so it needs script-src, not only connect-src — without
+    // it every badge stayed a grey "?".
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://d1bxh8uas1mnw7.cloudfront.net https://embed.altmetric.com https://api.altmetric.com https://*.github.io https://cdn.jsdelivr.net",
+    "style-src 'self' 'unsafe-inline' https://*.github.io https://fonts.googleapis.com https://embed.altmetric.com",
     "font-src 'self' https://fonts.gstatic.com https://*.github.io data:",
     "img-src 'self' data: blob: https:",
     "connect-src 'self' https://api.openalex.org https://api.semanticscholar.org https://api.crossref.org https://pub.orcid.org https://api.orcid.org https://core.ac.uk https://unpaywall.org https://api.unpaywall.org https://zenodo.org https://api.altmetric.com https://d1bxh8uas1mnw7.cloudfront.net https://www.ebi.ac.uk https://*.wikipedia.org https://api.inaturalist.org https://www.inaturalist.org https://api.gbif.org https://*.r2.cloudflarestorage.com https://raw.githubusercontent.com https://*.github.io https://api.github.com",

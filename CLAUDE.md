@@ -10,6 +10,16 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Altmetric badge always a grey "?" on paper pages (2026-12-17) —
+      user's console: "Refused to load https://api.altmetric.com/v1/
+      internal-…/doi/…?callback=_altmetric.embed_callback … script-src".
+      The badge fetches its scores as JSONP (a <script> tag); our CSP
+      (server/index.js) had api.altmetric.com only in connect-src, so no
+      badge ever got data. Added to script-src; Altmetric's own stylesheet
+      (embed.altmetric.com) was blocked too → added to style-src.
+      Verified in Chrome: Lodge et al. 1998 → score 6, Nature SARS-CoV-2
+      paper → 7649 donut, link to the details page, no CSP errors.
+
 - [x] Search Console: sitemap URLs ≠ canonical (2026-12-17) — user
       screenshot of Page indexing: 32 indexed, 1.12K not (554 Crawled –
       currently not indexed, 502 Discovered – currently not indexed, 52
