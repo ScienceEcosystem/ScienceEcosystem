@@ -41,6 +41,15 @@ BUGS / QUICK FIXES
       fuzzy GitHub title matches (BERT: BERT-pytorch, 50% match) now get
       docs/env points from those repos' files too — the matching, not
       the file check, is the weak part.
+      Same day: live showed "couldn't reach GitHub" — the API's 60
+      calls/hour (no token, shared Render IP) were used up. Fallback:
+      when the API refuses, probeRawFiles() checks ~37 usual files on
+      raw.githubusercontent.com (HEAD, no rate limit); the Calkit card
+      is tried whenever the file list is unknown (calkit.yaml comes from
+      raw too), and declared Calkit environments count as environment
+      specs. Directories (docs/, requirements/) are only seen via the
+      API. A GITHUB_TOKEN on Render (5000/hour) avoids the fallback.
+      paper.js → v7.9, se-v38.
 
 - [x] Reproducibility score: docs/env specs never checked (2026-12-17)
       — first GitHub issue (ScienceEcosystem#1, Pete Bachant, Calkit

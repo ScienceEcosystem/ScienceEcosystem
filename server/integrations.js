@@ -198,6 +198,29 @@ const GH_HEADERS = () => ({
   ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
 });
 
+const RAW_PROBE = {
+  docs: ["README.md", "README.rst", "README.txt", "README", "readme.md", "docs/index.md", "CITATION.cff", "mkdocs.yml"],
+  env: ["calkit.yaml", "environment.yml", "environment.yaml", "requirements.txt", "pyproject.toml", "setup.py", "Pipfile",
+    "uv.lock", "poetry.lock", "pixi.toml", "renv.lock", "DESCRIPTION", "install.R", "Project.toml", "Manifest.toml",
+    "Cargo.toml", "Cargo.lock", "package.json", "go.mod", "Dockerfile", "docker-compose.yml", "compose.yaml",
+    ".devcontainer/devcontainer.json", "binder/environment.yml", "dvc.yaml", "dvc.lock", "flake.nix", "Snakefile"],
+};
+async function probeRawFiles(repo) {
+  const has = async (path) => {
+    try {
+      const r = await fetch(`https://raw.githubusercontent.com/${repo}/HEAD/${path}`, { method: "HEAD", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(6000) });
+      return r.ok;
+    } catch { return null; }
+  };
+  // found → name, missing → null, couldn't ask → undefined
+  const check = (list) => Promise.all(list.map(async (f) => { const v = await has(f); return v ? f : v === null ? undefined : null; }));
+  const [docs, env] = await Promise.all([check(RAW_PROBE.docs), check(RAW_PROBE.env)]);
+  if ([...docs, ...env].every((x) => x === undefined)) return null; // raw host unreachable too
+  const tidy = (arr) => arr.filter(Boolean).map((f) => (f.includes("/") ? f.split("/")[0] + "/" : f));
+  const envList = [...new Set(tidy(env))];
+  return { env: envList, locks: envList.filter((n) => LOCK_FILE_RE.test(n)), docs: [...new Set(tidy(docs))], probed: true };
+}
+
 router.get("/api/integrations/code", cached(
   (req) => {
     const repo = String(req.query.repo || "").trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/\/+$/, "");
@@ -235,7 +258,11 @@ router.get("/api/integrations/code", cached(
     if (gh.exists === false && swh.archived === false) return null; // no such repo anywhere
     // GitHub didn't answer (rate limit/outage): say so, and don't keep the
     // half answer for days — the page shows "couldn't check", not "missing".
-    const files = gh.exists ? { env: gh.env, locks: gh.locks, docs: gh.docs } : null;
+    let files = gh.exists ? { env: gh.env, locks: gh.locks, docs: gh.docs } : null;
+    // Without GITHUB_TOKEN the API allows 60 calls/hour for the whole server;
+    // when it refuses, look for the usual files one by one on
+    // raw.githubusercontent.com, which has no such limit.
+    if (gh.exists === null) files = await probeRawFiles(repo);
 
     let binder = null;
     if (gh.exists && (gh.config.length || gh.notebooks)) {

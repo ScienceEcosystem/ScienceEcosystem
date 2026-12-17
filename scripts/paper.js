@@ -1253,6 +1253,9 @@
     if (heuristic) return { status:"yes", detail:"" };
     if (!ghRepos.length) return { status:"partial", detail:"not checked: the code isn't on GitHub" };
     if (!repoInfo) return { status:"partial", detail:"checking the repository…" };
+    var ck = repoInfo.calkit;
+    if (key === "env" && ck && ck.environments && ck.environments.length && !ghRepos.some(function(r){ var f = repoInfo.byRepo[r]; return f && f.env && f.env.length; }))
+      return { status:"yes", detail: ck.environments.length + " environment" + (ck.environments.length === 1 ? "" : "s") + " declared in calkit.yaml" };
     var parts = [], unchecked = 0;
     ghRepos.forEach(function(repo){
       var f = repoInfo.byRepo[repo];
@@ -1396,7 +1399,7 @@
       Promise.all(result.ghRepos.map(function(repo){ return codeInfo(repo); })).then(function(list){
         var byRepo = {};
         result.ghRepos.forEach(function(repo, i){ byRepo[repo] = (list[i] && list[i].files) || null; });
-        var ck = result.ghRepos.filter(function(repo){ return hasCalkit(byRepo[repo]); });
+        var ck = result.ghRepos.filter(function(repo){ return !byRepo[repo] || hasCalkit(byRepo[repo]); });
         return Promise.all(ck.map(function(repo){ return calkitInfo(repo); })).then(function(cs){
           var calkit = cs.filter(function(c){ return c && c.repo; })[0] || null;
           if (__CURRENT_PAPER__ === paperData) renderReproducibilityScore(paperData, researchObjects, { byRepo: byRepo, calkit: calkit });
@@ -2307,14 +2310,15 @@
       var repo = li.getAttribute("data-gh-repo");
       try {
         var d = await codeInfo(repo);
-        if (!d || d.missing) return;
-        if (hasCalkit(d.files)) {
+        if (d && d.missing) return;
+        if (!d || !d.files || hasCalkit(d.files)) {
           calkitInfo(repo).then(function(c){
             if (!c || !c.repo) return;
             renderCalkitCard(c);
             li.insertAdjacentHTML("beforeend", ' <a class="badge code-chip calkit-chip" href="#calkitCard-'+escapeHtml(c.repo.replace(/[^A-Za-z0-9_-]/g, "-"))+'" title="This repository is a Calkit project: its environments, pipeline and releases are declared in calkit.yaml">Calkit project ↓</a>');
           });
         }
+        if (!d) return;
         var bits = [];
         if (d.swh && d.swh.archived === true) {
           var when = d.swh.lastVisit ? String(d.swh.lastVisit).slice(0,10) : "";
