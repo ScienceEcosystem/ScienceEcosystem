@@ -96,7 +96,7 @@ const BUILT_IN = [
     desc: 'A citation-network map of related papers on every paper page — references, citing papers and their links, to explore a field from one paper.',
     alsoIn: ['Literature review tool'], search: 'similar papers map citation network graph connected papers literature map related' },
   { name: 'Paper search', href: 'search.html',
-    desc: 'Search 250M+ works (OpenAlex) by keyword, author or DOI — or paste a full reference to go straight to the paper.',
+    desc: 'Search 300M+ works (OpenAlex) by keyword, author or DOI — or paste a full reference to go straight to the paper.',
     alsoIn: ['Search engine'], search: 'search papers openalex doi citation author scholarly search engine' },
   { name: 'Topic pages with live data', href: 'topic.html?id=Panthera_leo', where: 'topic pages',
     desc: 'Every topic brings together Wikipedia, key papers and authors, and live data: GBIF maps, iNaturalist, IUCN, eBird, xeno-canto, PhyloPic and Open Tree for species; UniProt, AlphaFold, STRING for proteins; WHO and World Bank for diseases and countries.',

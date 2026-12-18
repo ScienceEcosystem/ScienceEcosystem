@@ -16,6 +16,11 @@ BUGS / QUICK FIXES
       technology, engineering, mathematics and medicine) and beyond: the
       social sciences and humanities are in here too." (STEM's M is
       usually mathematics; STEMM adds medicine — both named.) se-v44.
+      Same day: paper counts updated to OpenAlex's current 300M+
+      (300,174,377 works): homepage meta/tagline/stat and About said
+      200M+, the tool finder's search card 250M+ (build script + rebuilt
+      research-tools.html). "Who is building this" checked: links work
+      (business-plan.html, GitHub org); personal facts are the user's.
 
 - [x] Homepage hero: "Add to Chrome" / "Add to Firefox" buttons removed
       (2026-12-18) — user: not needed there, the stores are linked
