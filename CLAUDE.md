@@ -10,6 +10,24 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] BOOM paper page: "No code/data records matched" + no reference
+      lists again (2026-12-18) — user paste of W7164347296 live. The
+      OpenAlex key's $1 budget was used up again (budget day runs to
+      23:52 UTC; this one was spent before the morning crawler block),
+      and the free pool on Render's shared IP too → every list call 429.
+      Single records are free and still answered (checked: keyed
+      singleton 200, keyed list 429). FIX: (1) artifacts-resolver.js —
+      reference metadata batch fails → singleWorks() reads those works
+      one by one (8 at a time). (2) /api/openalex proxy — a 429 on
+      works?filter=ids.openalex:/openalex:<≤200 ids> (reference lists,
+      related works) is rebuilt from single records (openAlexSingles,
+      select kept, meta.built_from_single_records). Lists by search /
+      cites: / other filters can't be — those stay empty until the
+      reset. (3) Empty artifacts answers: browser cache 5 min (was 1 h);
+      paper.js rv=3 (v8.3), se-v46 so browsers drop today's empty
+      answer. Verified: the 59 references as full records in 3.1 s on
+      the out-of-budget key; artifacts locally → compendium + repo.
+
 - [x] Business plan + roadmap brought up to date (2026-12-18) — user:
       the About page's "Who is building this" links the business plan,
       which hadn't changed since 2026-05-22 (only menu/footer edits);

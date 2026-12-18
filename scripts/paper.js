@@ -533,7 +533,7 @@
         if (openAlexId) qs.push("id="+encodeURIComponent(openAlexId));
         // rv = resolver version: browsers may keep this answer an hour, so a
         // change in how research objects are found must change the URL too.
-        qs.push("rv=2");
+        qs.push("rv=3");
         var back = await fetch("/api/paper/artifacts?" + qs.join("&"));
         if (back.ok) {
           var arr = await back.json();

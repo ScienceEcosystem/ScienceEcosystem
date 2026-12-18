@@ -229,6 +229,21 @@ async function codeLinksOfDeposit(doi) {
   return { typeGeneral: String(a.types?.resourceTypeGeneral || "").toLowerCase(), repos: [...new Set(repos)], about };
 }
 
+// Single OpenAlex records cost nothing on the key's budget (list calls do).
+// 8 at a time keeps well under OpenAlex's 30 requests/second.
+async function singleWorks(refs) {
+  const out = [];
+  const queue = refs.map(r => String(r).split("/").pop());
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    while (queue.length) {
+      const id = queue.shift();
+      const w = await safeFetch(`https://api.openalex.org/works/${encodeURIComponent(id)}?select=id,doi,display_name,type&mailto=info@scienceecosystem.org`, {}, 6000);
+      if (w?.id) out.push(w);
+    }
+  }));
+  return out;
+}
+
 async function fetchOpenAlexCitedRepos(openAlexId) {
   if (!openAlexId) return [];
   const id = String(openAlexId).replace(/^https?:\/\/openalex\.org\//i, "");
@@ -239,10 +254,14 @@ async function fetchOpenAlexCitedRepos(openAlexId) {
   const BATCH = 50;
   const batches = [];
   for (let i = 0; i < refs.length; i += BATCH) batches.push(refs.slice(i, i + BATCH));
-  const results = (await Promise.all(batches.map(slice => {
+  const results = (await Promise.all(batches.map(async slice => {
     const ids = slice.map(r => `https://openalex.org/${String(r).split("/").pop()}`).join("|");
-    return safeFetch(`https://api.openalex.org/works?filter=ids.openalex:${encodeURIComponent(ids)}&select=id,doi,display_name,type&per_page=${BATCH}&mailto=info@scienceecosystem.org`);
-  }))).flatMap(b => b?.results || []);
+    const page = await safeFetch(`https://api.openalex.org/works?filter=ids.openalex:${encodeURIComponent(ids)}&select=id,doi,display_name,type&per_page=${BATCH}&mailto=info@scienceecosystem.org`);
+    if (page?.results) return page.results;
+    // List calls cost budget; when the key's daily budget is used up (429)
+    // they fail, single records are free → read this batch one by one.
+    return singleWorks(slice);
+  }))).flat();
 
   const picked = [];
   for (const w of results) {

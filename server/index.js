@@ -2034,6 +2034,29 @@ const OPENALEX_PROXY_CACHE = new BoundedCache({ name: "openalex-proxy", maxEntri
 const OPENALEX_PROXY_TTL_MS = 30 * 60 * 1000;
 const isOpenAlexSingleton = (path) => /^(works|authors|sources|institutions|publishers|funders|topics|concepts|keywords)\/[^/]+$/i.test(path);
 
+// filter=ids.openalex:W1|W2… (or openalex:…) and nothing else → ["W1", …]
+function openAlexIdListFilter(filter) {
+  const m = /^(?:ids\.)?openalex:([^,]+)$/i.exec(String(filter || ""));
+  if (!m) return null;
+  const ids = m[1].split("|").map((x) => x.trim().split("/").pop()).filter((x) => /^W\d+$/i.test(x));
+  return ids.length && ids.length <= 200 ? ids : null;
+}
+async function openAlexSingles(ids, select) {
+  const found = new Map();
+  const queue = [...ids];
+  const extra = (select ? `&select=${encodeURIComponent(select)}` : "") + `&mailto=${encodeURIComponent(OPENALEX_MAILTO)}` + (OPENALEX_API_KEY ? `&api_key=${encodeURIComponent(OPENALEX_API_KEY)}` : "");
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    while (queue.length) {
+      const id = queue.shift();
+      try {
+        const r = await fetchWithTimeout(`${OPENALEX}/works/${id}?${extra.slice(1)}`, { headers: { Accept: "application/json" } }, OPENALEX_TIMEOUT_MS);
+        if (r.ok) found.set(id, await r.json());
+      } catch (_) { /* skip this one */ }
+    }
+  }));
+  return ids.map((id) => found.get(id)).filter(Boolean);
+}
+
 app.get(/^\/api\/openalex\/(.*)$/, async (req, res) => {
   const upstreamPath = req.params[0];
   const crawler = visitorKind(req.get("user-agent")).kind !== "people";
@@ -2069,18 +2092,31 @@ app.get(/^\/api\/openalex\/(.*)$/, async (req, res) => {
       const fallbackUrl = `${OPENALEX}/${upstreamPath}?${fallbackQs.toString()}`;
       upstream = await fetchWithTimeout(fallbackUrl, { headers: { Accept: "application/json" } }, OPENALEX_TIMEOUT_MS);
     }
-    const body = await upstream.text();
-    const contentType = upstream.headers.get("content-type") || "application/json";
-    const retryAfter = upstream.headers.get("retry-after");
+    let body = await upstream.text();
+    let contentType = upstream.headers.get("content-type") || "application/json";
+    let retryAfter = upstream.headers.get("retry-after");
+    let status = upstream.status;
 
-    if (upstream.ok) {
+    // Budget and free pool both refused, and the call only asks for given
+    // works by id (reference lists, related works): single records are free,
+    // so build the same page from them. Lists by search/filter can't be.
+    const ids = status === 429 && upstreamPath === "works" ? openAlexIdListFilter(req.query?.filter) : null;
+    if (ids) {
+      const works = await openAlexSingles(ids, req.query?.select);
+      if (works.length) {
+        body = JSON.stringify({ meta: { count: works.length, page: 1, per_page: works.length, built_from_single_records: true }, results: works });
+        contentType = "application/json"; retryAfter = null; status = 200;
+      }
+    }
+
+    if (status === 200) {
       OPENALEX_PROXY_CACHE.set(cacheKey, {
-        status: upstream.status, contentType, body, retryAfter,
+        status, contentType, body, retryAfter,
         expiresAt: Date.now() + OPENALEX_PROXY_TTL_MS,
       });
     }
     if (retryAfter) res.setHeader("Retry-After", retryAfter);
-    res.status(upstream.status).type(contentType).send(body);
+    res.status(status).type(contentType).send(body);
   } catch (e) {
     res.status(502).json({ error: "OpenAlex upstream request failed" });
   }
@@ -5365,7 +5401,7 @@ app.get("/api/paper/artifacts", async (req, res) => {
 
   const cacheKey = [doiRaw.toLowerCase(), openAlexId.replace(/^https?:\/\/openalex\.org\//i, "").toUpperCase(), doiRaw ? "" : titleRaw.toLowerCase()].join("|");
   const hit = ARTIFACTS_CACHE.get(cacheKey);
-  if (hit && hit.exp > Date.now()) { res.set("Cache-Control", "public, max-age=3600"); return res.json(hit.results); }
+  if (hit && hit.exp > Date.now()) { res.set("Cache-Control", hit.results.length ? "public, max-age=3600" : "public, max-age=300"); return res.json(hit.results); }
   if (visitorKind(req.get("user-agent")).kind !== "people") { res.set("Cache-Control", "no-store"); return res.json([]); }
 
   try {
@@ -5378,7 +5414,8 @@ app.get("/api/paper/artifacts", async (req, res) => {
     });
     // empty can mean an outside service failed — retry sooner
     ARTIFACTS_CACHE.set(cacheKey, { results, exp: Date.now() + (results.length ? 24 : 2) * 60 * 60 * 1000 });
-    res.set("Cache-Control", "public, max-age=3600");
+    // an empty answer may be an outage: don't let browsers hold it an hour
+    res.set("Cache-Control", results.length ? "public, max-age=3600" : "public, max-age=300");
     return res.json(results);
   } catch (err) {
     console.error("GET /api/paper/artifacts failed:", err);
