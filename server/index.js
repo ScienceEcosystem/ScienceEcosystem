@@ -2114,6 +2114,10 @@ app.get(/^\/api\/openalex\/(.*)$/, async (req, res) => {
         status, contentType, body, retryAfter,
         expiresAt: Date.now() + OPENALEX_PROXY_TTL_MS,
       });
+    } else if (status === 429) {
+      // Budget and free pool both out: remember the refusal for 5 min so
+      // every page view doesn't ask OpenAlex (twice) again.
+      OPENALEX_PROXY_CACHE.set(cacheKey, { status, contentType, body, retryAfter: retryAfter || "300", expiresAt: Date.now() + 5 * 60 * 1000 });
     }
     if (retryAfter) res.setHeader("Retry-After", retryAfter);
     res.status(status).type(contentType).send(body);

@@ -51,8 +51,10 @@
       try {
         var res = await fetch(withMt, { headers: { "Accept": "application/json" } });
         if (res.status === 429){
-          var ra = parseInt(res.headers.get("Retry-After") || "1", 10);
-          await new Promise(r=>setTimeout(r, Math.min(ra,6)*1000));
+          // One short retry: a burst limit clears in a second; a used-up
+          // daily budget doesn't, and waiting held up the whole page.
+          if (attempt >= 2) throw new Error("429 Too Many Requests");
+          await new Promise(r=>setTimeout(r, 1200));
           continue;
         }
         if (res.status === 401 && attempt < 4){
@@ -1764,6 +1766,9 @@
   // ── Connected Map (the only graph mode) ──────────────────────────────────────
   async function renderConnectedGraph(main, cited, citing){
     window.__GRAPH_CTX__ = { main: main, cited: cited, citing: citing };
+    // References / Cited by don't need the map: draw them first (the map
+    // reads every reference's own references and can take a while).
+    if (window.__LISTS_FOR__ !== main.id) { window.__LISTS_FOR__ = main.id; renderBelowGraphLists(cited, citing); }
     var block = $("graphBlock");
     block.innerHTML = '<h2>Similar Papers Map</h2>';
 
@@ -1951,7 +1956,6 @@
     $("applyGraphFilters").onclick = function(){ renderConnectedGraph(main, cited, citing); };
 
     repopulateHeaderIfEmpty(); restoreHeaderIfNeeded();
-    renderBelowGraphLists(cited, citing);
   }
 
   // ---------- Below-graph lists ----------
@@ -3120,9 +3124,11 @@
       var source = await fetchSourceFromPaper(paper);
       await renderPaper(paper, source);
 
-      var cited=[], citing=[];
-      try { cited = await fetchCitedPapers(paper.referenced_works || []); } catch(e){}
-      try { citing = await fetchCitingPapers(paper.id); } catch(e){}
+      var lists = await Promise.all([
+        fetchCitedPapers(paper.referenced_works || []).catch(function(){ return []; }),
+        fetchCitingPapers(paper.id).catch(function(){ return []; })
+      ]);
+      var cited = lists[0], citing = lists[1];
 
       window.__GRAPH_CTX__ = { main: paper, cited: cited, citing: citing };
       await renderGraphs(paper, cited, citing);

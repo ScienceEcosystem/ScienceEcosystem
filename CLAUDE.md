@@ -27,6 +27,19 @@ BUGS / QUICK FIXES
       paper.js rv=3 (v8.3), se-v46 so browsers drop today's empty
       answer. Verified: the 59 references as full records in 3.1 s on
       the out-of-budget key; artifacts locally → compendium + repo.
+      Deploy of that fix timed out on Render once (new instance never
+      started, no app log line; same code fine locally) — redeployed,
+      live. Live check (normal Chrome UA — HeadlessChrome counts as a
+      crawler and gets 403 on lists, so tests must set a real UA):
+      References came at 7 s but the page drew nothing below the map
+      for ~35 s: getJSON retried the 429 "Cited by" call 4× with 6 s
+      waits, the two lists were fetched one after the other, and
+      References/Cited by were only drawn after the whole map was built
+      (it reads every reference's references). NOW: one 1.2 s retry on
+      429, both lists fetched in parallel, lists drawn before the map
+      (once per paper, not again on the map's Apply); the proxy keeps a
+      429 for 5 min (no repeat key + free-pool calls per page view).
+      paper.js v8.4, se-v47.
 
 - [x] Business plan + roadmap brought up to date (2026-12-18) — user:
       the About page's "Who is building this" links the business plan,
