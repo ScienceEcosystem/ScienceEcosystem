@@ -56,19 +56,18 @@ FILE: roadmap.html
     <header class="hero">
       <h1>Roadmap</h1>
       <p class="lead">An honest, public account of where ScienceEcosystem stands — what's built, what's actively in progress, and what depends on what. Built by one person, in the open, updated as work happens.</p>
+      <p class="muted">Last updated: 18 December 2026.</p>
     </header>
 
     <!-- STAGE 1 -->
     <section class="panel">
-      <h2>Stage 1 — Be useful today <span class="pill" style="background:#dcfce7;color:#15803d;border-color:#bbf7d0;">Substantially done</span></h2>
+      <h2>Stage 1 — Be useful today <span class="pill" style="background:#dcfce7;color:#15803d;border-color:#bbf7d0;">Done, growing</span></h2>
       <p>The foundation: paper discovery, researcher profiles, topic pages, a personal library, and the tools needed to run a platform that stores user data responsibly.</p>
       <ul>
-        <li><strong>Done:</strong> Paper pages (metadata, abstracts, citations, figures, citation graph, open access status), author profiles, topic pages, library with Zotero sync and PDF storage, full-text/DOI/boolean search, Chrome extension (Firefox submitted), admin stats dashboard.</li>
-        <li><strong>Done:</strong> CSRF protection and rate limiting on all endpoints that write data.</li>
-        <li><strong>Done:</strong> Terms of service and a CONTRIBUTING guide.</li>
-        <li><strong>This page.</strong> The last item on the Stage 1 list.</li>
+        <li><strong>Done:</strong> paper pages (metadata, abstracts, citations, figures, Similar Papers Map, open access status), researcher profiles, topic pages, library with Zotero sync and PDF storage, search across 300M+ works (DOI, boolean, pasted citations), browser extensions for Chrome and Firefox.</li>
+        <li><strong>Done:</strong> CSRF protection and rate limiting on everything that writes data, terms of service, a CONTRIBUTING guide, and this page.</li>
       </ul>
-      <p class="note">Stage 1 unblocked Stage 2 as of 2026-06-20 — the security baseline (CSRF + rate limiting) had to be in place first for a platform handling user accounts.</p>
+      <p class="note">The security baseline came first (June 2026), because the site stores user accounts and libraries.</p>
     </section>
 
     <!-- STAGE 2 -->
@@ -77,11 +76,24 @@ FILE: roadmap.html
       <p>Today, a citation count tells you a paper was cited 47 times. It doesn't tell you <em>how</em> — whether those papers built on it, contested it, corrected it, or just mentioned it in passing. Stage 2 makes that visible, and gives cited authors a voice in their own citation record.</p>
       <ul>
         <li><strong>Done — "Who cited me":</strong> researcher profiles list papers that cite their work, sourced from OpenAlex.</li>
-        <li><strong>Done — Citation context:</strong> paper pages show the actual sentences from citing papers where a work is discussed, not just a count. Sourced from the Semantic Scholar API, with an OpenAlex-abstract fallback when Semantic Scholar doesn't have a citing paper indexed yet.</li>
-        <li><strong>Built, not yet live — Citation stance classification:</strong> automatic labelling of each citation context as Supports, Challenges, Corrects, Extends, Uses method, or Background, using the Claude API. Currently held behind a kill switch pending cost and abuse hardening before it's exposed to real traffic.</li>
+        <li><strong>Done — Citation context:</strong> paper pages show the actual sentences from citing papers where a work is discussed, not just a count, with Semantic Scholar's labels (background, method, result) and its "influential" flag. Only real citing sentences are shown.</li>
+        <li><strong>Built, not yet live — Citation stance classification:</strong> automatic labelling of each citation context as Supports, Challenges, Corrects, Extends, Uses method, or Background, using the Claude API. Switched off until its running costs are safe to carry on a free service.</li>
         <li><strong>Done — Author response:</strong> paper owners can add a note responding to how their work has been cited, visible to all readers.</li>
       </ul>
-      <p class="note">Current bottleneck: the Semantic Scholar citations endpoint (<code>/paper/{id}/citations</code>) intermittently rate-limits even with a valid, correctly-provisioned API key — a stricter quota on that specific endpoint than on basic lookups. Being retested now with a longer wait between attempts. This is what's holding Stage 2 from being fully done and Stage 3 from starting for real, since Stage 3 depends on citation-context data accumulating at scale.</p>
+      <p class="note">The earlier bottleneck, Semantic Scholar's citations endpoint refusing requests, was solved in December 2026; citation sentences now load on paper pages. What remains is turning stance classification on.</p>
+    </section>
+
+    <!-- BUILT SINCE -->
+    <section class="panel">
+      <h2>Also built along the way <span class="pill" style="background:#dcfce7;color:#15803d;border-color:#bbf7d0;">Live</span></h2>
+      <p>Not every useful piece fits in a stage. These came from real use and from researchers' questions:</p>
+      <ul>
+        <li><strong>Data, code and reproducibility:</strong> paper pages find the datasets, code and archived compendia a paper cites, read the linked GitHub repositories (environment files, lock files, documentation), show <a href="https://calkit.org" target="_blank" rel="noopener">Calkit</a> projects with their pipeline and releases, mark code archived in Software Heritage, and offer "Run in Binder".</li>
+        <li><strong>PDF reader:</strong> text recognition for scanned PDFs, in-text citations you can click, tables to CSV, charts back to data, and a statistics check that recomputes reported p-values.</li>
+        <li><strong>Research tools:</strong> <a href="reference-checker.html">reference checker</a>, <a href="journal-finder.html">journal finder</a> with the Journal Transparency Index and fees, <a href="sample-size.html">sample size &amp; power</a>, <a href="randomizer.html">randomizer</a>, systematic-review screening with PRISMA diagrams, <a href="stats-check.html">statistics check</a>, and a <a href="research-tools.html">finder for about 400 research tools</a>.</li>
+        <li><strong>Topic pages:</strong> field data where it fits: species maps and family trees, protein structures and interaction networks, WHO health indicators.</li>
+        <li><strong>Library:</strong> Zotero's item types and fields, shared folders, any file type, saved-search alerts, access through your own university library, and a connection for AI assistants (MCP) to your own library.</li>
+      </ul>
     </section>
 
     <!-- STAGE 3 -->
@@ -93,7 +105,19 @@ FILE: roadmap.html
         <li>Surface contested claims and open questions algorithmically, grounded in real citation behaviour rather than editorial judgement.</li>
         <li>Estimated timeline: 6–12 months after Stage 2 is complete, depending on how much citation-context data accumulates in the meantime.</li>
       </ul>
-      <p class="note">Not started for real yet — needs Stage 2 stable and generating stance data at meaningful volume first.</p>
+      <p class="note">Not started yet: needs stance classification switched on and generating data at meaningful volume first.</p>
+    </section>
+
+    <!-- NEXT UP -->
+    <section class="panel">
+      <h2>Next up <span class="pill" style="background:#fef9c3;color:#a16207;border-color:#fde68a;">Planned</span></h2>
+      <ul>
+        <li>Topic, journal, profile and institution pages readable by search engines without JavaScript, as paper pages already are.</li>
+        <li>Project pages: a whole project's papers, data, code and versions in one place.</li>
+        <li>More sources on paper pages: public annotations (Hypothesis), field-specific databases for mathematics, physics and computer science, and archived copies when no open PDF exists.</li>
+        <li>Journal pages with DOAJ details (licence, fees, seal) and repository suggestions on the data &amp; code page.</li>
+        <li>A Safari extension.</li>
+      </ul>
     </section>
 
     <!-- MEDIUM/LONG TERM -->

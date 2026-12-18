@@ -10,6 +10,27 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Business plan + roadmap brought up to date (2026-12-18) — user:
+      the About page's "Who is building this" links the business plan,
+      which hadn't changed since 2026-05-22 (only menu/footer edits);
+      roadmap.html was from 2026-07-07. business-plan.html: "Last
+      updated" line (functional scope only; principles, governance,
+      funding, charter left word for word — the user's positions); the
+      Executive Summary's "early functional state" → what's live now;
+      "Near-Term Capabilities" → "In Use Today" (8 items) + "Next"
+      (project pages, working groups beyond shared folders, citation
+      stance — built, switched off; deeper repository/reproducibility
+      links). roadmap.html: date, Stage 1 "Done, growing" (Firefox is
+      public), Stage 2 citation context corrected (only real citing
+      sentences shown; the S2 bottleneck note was solved 2026-12-12),
+      stance still off (AI_FEATURES_ENABLED not set on Render), new
+      "Also built along the way" (data/code/reproducibility + Calkit,
+      PDF reader, research tools, topic-page field data, library + MCP)
+      and "Next up" (server-rendered topic/journal/profile pages,
+      project pages, Hypothesis/field databases/archived copies, DOAJ
+      on journal pages, Safari). Checked desktop + 390px: no overflow,
+      no errors.
+
 - [x] Render bandwidth at 70% of the free 5 GB (2026-12-18) — Render
       email. Bandwidth API (GET /v1/metrics/bandwidth): 50–90 MB/day until
       12-14, 440 MB (12-15), 1.9 GB (12-16), 1.8 GB (12-17), ~3 GB (12-18

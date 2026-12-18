@@ -126,7 +126,8 @@
     <div class="bp-meta">
       <strong>Prepared by:</strong> Olivier V. Raven &nbsp;·&nbsp;
       <a href="mailto:olivier.raven@scienceecosystem.org">olivier.raven@scienceecosystem.org</a><br/>
-      This document describes a public-interest infrastructure project and is intended for institutional, academic, and funding stakeholders.
+      This document describes a public-interest infrastructure project and is intended for institutional, academic, and funding stakeholders.<br/>
+      <strong>Last updated:</strong> 18 December 2026 (functional scope; principles and governance unchanged since May 2026). Progress in detail: <a href="roadmap.html">roadmap</a>.
     </div>
 
     <!-- TABLE OF CONTENTS -->
@@ -160,7 +161,7 @@
       <p>ScienceEcosystem is an independent, public-interest digital infrastructure designed to improve how science is conducted, shared, verified, and preserved across generations. Its core purpose is to link scientific results directly to the data, code, and workflows that produced them, creating a transparent and verifiable research record.</p>
       <p>The platform is not a publisher, journal, repository, or start-up. It is infrastructure. ScienceEcosystem operates as a connective layer that integrates existing systems — such as repositories, identifier services, and development environments — into a coherent, navigable network of research objects.</p>
       <p>ScienceEcosystem is designed to remain free for all end users, without paywalls or commercial extraction. It is governed with a long-term stewardship mindset, recognising that meaningful improvements to scientific practice require decades rather than funding cycles.</p>
-      <p>The platform already exists in an early functional state, with core components operational and further development underway. Over time, ScienceEcosystem aims to become a trusted backbone for open, reproducible, and transparent science.</p>
+      <p>The platform is live and in daily use: search across more than 300 million works, paper pages that link each paper to its data and code and check its reproducibility, researcher profiles, topic pages, a personal library with a PDF reader, a reference checker, and a set of free research tools. Over time, ScienceEcosystem aims to become a trusted backbone for open, reproducible, and transparent science.</p>
     </section>
 
     <!-- THE PROBLEM -->
@@ -205,14 +206,23 @@
     <!-- FUNCTIONAL SCOPE -->
     <section class="panel" id="functional-scope">
       <h2>Functional Scope</h2>
-      <h3>Near-Term Capabilities</h3>
+      <h3>In Use Today</h3>
       <ol>
-        <li>Unified search across publications, authors, institutions, and topics</li>
-        <li>Persistent linkage between papers, datasets, and code repositories</li>
-        <li>Project pages aggregating all research components</li>
-        <li>Integration with GitHub (source control), Zenodo or equivalent (archival DOI), and ORCID (identity)</li>
-        <li>Citation management and export</li>
-        <li>Lightweight collaborative working groups</li>
+        <li>Unified search across publications, authors, institutions, journals, funders, and topics, built on OpenAlex (300M+ works), including boolean queries and pasted citations</li>
+        <li>Paper pages linking each publication to its datasets, code repositories, and archived research compendia, with a reproducibility check that reads the linked repositories (environment and documentation files, Calkit projects) and a publication quality summary</li>
+        <li>Citation context: the sentences in which other papers cite a work, and a response field for the paper's own authors</li>
+        <li>Researcher profiles linked to ORCID, with publications, co-authors, citation trends, and merging of split author records</li>
+        <li>Topic pages combining an encyclopaedic overview with the literature, key researchers, and field data (species, proteins, health indicators)</li>
+        <li>A personal library with folders, shared folders, Zotero sync, PDF storage, a PDF reader (OCR, table and plot extraction, statistics check), and citation export in any CSL style, BibTeX, or RIS</li>
+        <li>Research tools: reference checker, journal finder with the Journal Transparency Index, sample-size and power calculator, randomizer, systematic-review screening with PRISMA diagrams, and a finder for about 400 external research tools</li>
+        <li>Browser extensions (Chrome and Firefox) and a connection for AI assistants (MCP) to a user's own library</li>
+      </ol>
+      <h3>Next</h3>
+      <ol>
+        <li>Project pages bringing a whole project's papers, data, code, and versions together in one place</li>
+        <li>Working groups beyond shared library folders</li>
+        <li>Citation stance (supports, challenges, corrects, extends), already built and waiting until its running costs are safe to carry</li>
+        <li>Deeper links with repositories and reproducibility tools (Zenodo, Software Heritage, Calkit and others), so a result can be traced to the exact data, code, and environment that produced it</li>
       </ol>
       <h3>Longer-Term Development</h3>
       <p>Future phases may introduce open annotation, transparent peer review, and versioned web-native publications ("living papers"), contingent on community readiness and institutional support.</p>
