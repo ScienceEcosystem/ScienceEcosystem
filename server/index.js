@@ -1984,10 +1984,19 @@ app.use("/mcp",             rateLimiter(60_000, 60)); // per-IP; a single agent 
 // Bounded: one "cited by" page is ~0.5 MB of text and a paper page asks for
 // several; unbounded, a crawler rendering paper pages filled the heap.
 const OPENALEX_PROXY_CACHE = new BoundedCache({ name: "openalex-proxy", maxEntries: 400, maxBytes: 24 * 1024 * 1024, maxItemBytes: 1.5 * 1024 * 1024 });
-const OPENALEX_PROXY_TTL_MS = 5 * 60 * 1000; // short — citation counts etc. do shift
+// OpenAlex bills list/search calls against the key's daily budget ($1 =
+// ~10,000 list calls); single-record lookups are free. On 2026-12-18 the
+// budget was gone by morning and every paper page lost its lists: Google
+// and other crawlers render paper pages with JavaScript, and each render
+// fires dozens of list calls through here. Crawlers now get single records
+// and anything already cached, but no new list/search calls — the paper
+// HTML they index is rendered server-side anyway.
+const OPENALEX_PROXY_TTL_MS = 30 * 60 * 1000;
+const isOpenAlexSingleton = (path) => /^(works|authors|sources|institutions|publishers|funders|topics|concepts|keywords)\/[^/]+$/i.test(path);
 
 app.get(/^\/api\/openalex\/(.*)$/, async (req, res) => {
   const upstreamPath = req.params[0];
+  const crawler = visitorKind(req.get("user-agent")).kind !== "people";
   const qs = new URLSearchParams(req.query);
   if (!qs.has("mailto")) qs.set("mailto", OPENALEX_MAILTO);
   const usingApiKey = OPENALEX_API_KEY && !qs.has("api_key");
@@ -1999,6 +2008,10 @@ app.get(/^\/api\/openalex\/(.*)$/, async (req, res) => {
   if (cached && cached.expiresAt > Date.now()) {
     if (cached.retryAfter) res.setHeader("Retry-After", cached.retryAfter);
     return res.status(cached.status).type(cached.contentType).send(cached.body);
+  }
+  if (crawler && !isOpenAlexSingleton(upstreamPath)) {
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(403).json({ error: "Lists from OpenAlex are only loaded for people, not crawlers." });
   }
 
   try {
@@ -5300,12 +5313,20 @@ function classifyROKind(str) {
   return "Other";
 }
 
+// Every paper view asked ~8 outside services (and OpenAlex list calls on
+// the budgeted key) again; research objects change slowly → kept 24 h.
+const ARTIFACTS_CACHE = new BoundedCache({ name: "artifacts", maxEntries: 3000, maxBytes: 6 * 1024 * 1024 });
 app.get("/api/paper/artifacts", async (req, res) => {
   const doiRaw = (req.query?.doi || "").trim();
   const titleRaw = (req.query?.title || "").trim();
   const authorsRaw = (req.query?.authors || "").trim();
   const openAlexId = (req.query?.id || "").trim();
   if (!doiRaw && !titleRaw) return res.status(400).json({ error: "doi or title required" });
+
+  const cacheKey = [doiRaw.toLowerCase(), openAlexId.replace(/^https?:\/\/openalex\.org\//i, "").toUpperCase(), doiRaw ? "" : titleRaw.toLowerCase()].join("|");
+  const hit = ARTIFACTS_CACHE.get(cacheKey);
+  if (hit && hit.exp > Date.now()) { res.set("Cache-Control", "public, max-age=3600"); return res.json(hit.results); }
+  if (visitorKind(req.get("user-agent")).kind !== "people") { res.set("Cache-Control", "no-store"); return res.json([]); }
 
   try {
     const results = await resolveArtifacts({
@@ -5315,6 +5336,8 @@ app.get("/api/paper/artifacts", async (req, res) => {
       openAlexId,
       minConfidence: 25
     });
+    // empty can mean an outside service failed — retry sooner
+    ARTIFACTS_CACHE.set(cacheKey, { results, exp: Date.now() + (results.length ? 24 : 2) * 60 * 60 * 1000 });
     res.set("Cache-Control", "public, max-age=3600");
     return res.json(results);
   } catch (err) {

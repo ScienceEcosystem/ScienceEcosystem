@@ -32,7 +32,15 @@ function withOpenAlexKey(url) {
 }
 
 async function safeFetch(url, opts = {}, timeoutMs = 8000) {
-  url = withOpenAlexKey(url);
+  const keyed = withOpenAlexKey(url);
+  if (keyed !== url) {
+    // key's daily budget used up (429) → same call on the free pool
+    return (await safeFetchOnce(keyed, opts, timeoutMs)) ?? safeFetchOnce(url, opts, timeoutMs);
+  }
+  return safeFetchOnce(url, opts, timeoutMs);
+}
+
+async function safeFetchOnce(url, opts = {}, timeoutMs = 8000) {
   const controller = new AbortController();
   const tid = setTimeout(() => controller.abort(), timeoutMs);
   try {

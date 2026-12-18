@@ -10,6 +10,31 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] OpenAlex daily budget used up → paper pages lost every list
+      (2026-12-18) — user screenshot: page stops after Research Objects
+      (no Similar Papers Map, Papers like this, References, Cited by,
+      no compendium/Calkit card). Live: /api/openalex list calls → 429
+      "Insufficient budget". The key's budget is $1/day (rate-limit
+      endpoint: daily_used_usd 1, resets 23:52 UTC); singletons are free,
+      list $0.0001 (~10,000/day), search $0.001. When the key is out the
+      proxy retries keyless — the free pool shared by Render's IP is out
+      too. CAUSES: crawlers (Google renders paper pages with JS → dozens
+      of list calls each; ~16k page views/day since 12-16) + yesterday's
+      resolver change (whole reference list via the keyed API on every
+      paper view, results not kept server-side) + testing.
+      FIX (server/index.js): /api/openalex proxy — visitors that
+      visitorKind() doesn't call "people" get single records and cached
+      answers, but no new list/search calls (403, no-store); cache TTL
+      5 → 30 min. /api/paper/artifacts — kept 24 h server-side
+      (ARTIFACTS_CACHE, 3000 entries/6 MB; empty answers 2 h), crawlers
+      get [] unless cached. artifacts-resolver.js: keyed OpenAlex call
+      failing → retried keyless. NOTE visitorKind() returns {kind,name}.
+      Verified locally: Chrome UA → lists + artifacts (compendium) 200;
+      Googlebot → singleton 200, uncached list 403, artifacts [].
+      Until the reset, live lists stay empty unless funds are added at
+      openalex.org/pricing (user's call). NEXT: watch the budget
+      (GET api.openalex.org/rate-limit?api_key=…) for a few days.
+
 - [x] Paper page: long sections fold closed (2026-12-17) — user: the
       page (W7164347296) is very long; "How this paper is being cited",
       "Papers like this", "References" and "Cited by" were always open.
