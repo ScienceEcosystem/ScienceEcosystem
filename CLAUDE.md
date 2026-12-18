@@ -10,6 +10,11 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Homepage hero: "Add to Chrome" / "Add to Firefox" buttons removed
+      (2026-12-18) — user: not needed there, the stores are linked
+      elsewhere (About, tool finder card, README, Library card text);
+      only "Why ScienceEcosystem" stays under the search. se-v43.
+
 - [x] OpenAlex daily budget used up → paper pages lost every list
       (2026-12-18) — user screenshot: page stops after Research Objects
       (no Similar Papers Map, Papers like this, References, Cited by,
