@@ -2,6 +2,7 @@ import express from 'express';
 import fetch from 'node-fetch';
 import { resolveDependentStyle } from '../server/cite.js';
 import { BoundedCache } from '../server/memcache.js';
+import { visitorKind } from '../server/visitor-kind.js';
 
 const router = express.Router();
 const OPENALEX_BASE = "https://api.openalex.org";
@@ -855,6 +856,14 @@ router.get('/api/paper/citation-contexts', async (req, res) => {
   const isDebug = req.query?.debug === "1";
   const cached = !isDebug && CITATION_CONTEXTS_CACHE.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return res.json(cached.value);
+  // Crawlers (Google renders paper pages with JS) get cached answers only:
+  // a fresh lookup costs Semantic Scholar/OpenCitations/Crossref calls and
+  // was the biggest bandwidth item in the [bandwidth] log (2026-12-18).
+  // An empty answer just hides the section.
+  if (visitorKind(req.get("user-agent")).kind !== "people") {
+    res.set("Cache-Control", "no-store");
+    return res.json({ citationContexts: [], peerReviews: [], crossrefPeerReviews: [], impact: null });
+  }
 
   try {
     let semanticScholar = null;

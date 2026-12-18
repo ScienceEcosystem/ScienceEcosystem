@@ -29,6 +29,15 @@ BUGS / QUICK FIXES
       (candidates: AI-training crawlers in robots.txt; select= on the
       paper page's 200-work reference/cited-by lists; PDF proxy).
       service worker → se-v45.
+      First tally (16:21–16:31 UTC): 5.2 MB per 10 min (≈30 MB/h, was
+      120–400) — Google 3.0, people 2.1, other bots 0.1. Biggest item:
+      Google → /api/paper/citation-contexts 1.4 MB (15 calls, each also
+      Semantic Scholar/OpenCitations/Crossref lookups) → crawlers now
+      get cached answers or an empty one (section just hides), like the
+      OpenAlex proxy. Google also read /pdf-viewer.html (0.2 MB, not in
+      the sitemap) → robots.txt Disallow: /pdf-viewer.html. /api/ stays
+      open to crawlers: Google's rendered paper pages need it for the
+      reference/cited-by links it discovers papers through.
       Also answered: OpenAlex says "half a billion" works — that counts
       their xpac extension (include_xpac=true → 449M); the normal API,
       which our search uses, has 300M → "300M+" stays.
