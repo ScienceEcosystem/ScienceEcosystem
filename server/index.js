@@ -223,6 +223,46 @@ app.use((req, res, next) => {
   next();
 });
 
+// ── Bandwidth tally (2026-12-18) ─────────────────────────────────────────────
+// Render's free plan shows only a daily bandwidth total (1.8–3 GB/day since
+// 12-16, 5 GB free per month) and keeps no request log. Count the bytes the
+// app writes per route group × visitor kind and log the top groups every
+// 10 min ("[bandwidth]"), then reset. Bytes are before Render's compression,
+// so read them as proportions. Nothing about a visitor is kept.
+const BW_TALLY = new Map();
+function bwGroup(path) {
+  if (path.startsWith("/api/")) return path.split("/").slice(0, 4).join("/").replace(/\/[^/]*\d[^/]*$/, "/:id");
+  const ext = (path.match(/\.([a-z0-9]+)$/i) || [])[1];
+  if (!ext || ext === "html") return "page " + (path.replace(/\.html$/, "") || "/");
+  return "*." + ext.toLowerCase();
+}
+app.use((req, res, next) => {
+  let bytes = 0;
+  const count = (c, enc) => { if (c && typeof c !== "function") bytes += Buffer.isBuffer(c) ? c.length : Buffer.byteLength(String(c), typeof enc === "string" ? enc : undefined); };
+  const write = res.write, end = res.end;
+  res.write = function (c, enc, cb) { count(c, enc); return write.call(this, c, enc, cb); };
+  res.end = function (c, enc, cb) { count(c, enc); return end.call(this, c, enc, cb); };
+  res.on("finish", () => {
+    if (BW_TALLY.size > 2000) return;
+    const key = visitorKind(req.get("user-agent")).kind + " " + bwGroup(req.path);
+    const t = BW_TALLY.get(key) || { bytes: 0, n: 0 };
+    t.bytes += bytes; t.n += 1;
+    BW_TALLY.set(key, t);
+  });
+  next();
+});
+setInterval(() => {
+  if (!BW_TALLY.size) return;
+  const rows = [...BW_TALLY.entries()].sort((a, b) => b[1].bytes - a[1].bytes);
+  const total = rows.reduce((s, [, t]) => s + t.bytes, 0);
+  const byKind = {};
+  rows.forEach(([k, t]) => { const kind = k.split(" ")[0]; byKind[kind] = (byKind[kind] || 0) + t.bytes; });
+  const mb = (b) => (b / 1048576).toFixed(1) + "MB";
+  console.log("[bandwidth] 10 min total " + mb(total) + " | by kind: " + Object.entries(byKind).sort((a, b) => b[1] - a[1]).map(([k, b]) => k + " " + mb(b)).join(", "));
+  console.log("[bandwidth] top: " + rows.slice(0, 15).map(([k, t]) => k + " " + mb(t.bytes) + " (" + t.n + ")").join(" | "));
+  BW_TALLY.clear();
+}, 10 * 60 * 1000).unref();
+
 // ── Privacy-safe page hit counter ────────────────────────────────────────────
 // Counts GET requests to real pages. Skips bots, assets, and API routes.
 // Stores only (page_slug, date, count) — no IP, no user ID, no personal data.

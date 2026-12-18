@@ -10,6 +10,29 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Render bandwidth at 70% of the free 5 GB (2026-12-18) — Render
+      email. Bandwidth API (GET /v1/metrics/bandwidth): 50–90 MB/day until
+      12-14, 440 MB (12-15), 1.9 GB (12-16), 1.8 GB (12-17), ~3 GB (12-18
+      so far) — same crawler wave as the page-view jump. After this
+      morning's crawler block on OpenAlex lists (see the budget entry
+      below) hourly use fell from 200–400 MB/h to 120–220 MB/h.
+      Free plan has no request log, so:
+      1) assets/logos_se/logo.png was 268 KB (608×653 PNG shown at ~40 px
+      in every page header, cached 7 days) → 201×216 quantized PNG,
+      7.6 KB, looks the same. Original kept as logo-full.png.
+      2) NEW bandwidth tally (server/index.js, before the page-hit
+      counter): bytes written per visitor kind × route group (API path's
+      first 3 parts, "page /paper", "*.js"…), every 10 min two
+      "[bandwidth]" lines in the Render log (total + by kind, top 15
+      groups), then reset. Bytes are before compression — read as
+      shares. NEXT: read those lines, then cut the biggest group
+      (candidates: AI-training crawlers in robots.txt; select= on the
+      paper page's 200-work reference/cited-by lists; PDF proxy).
+      service worker → se-v45.
+      Also answered: OpenAlex says "half a billion" works — that counts
+      their xpac extension (include_xpac=true → 449M); the normal API,
+      which our search uses, has 300M → "300M+" stays.
+
 - [x] About page: "STEM is in the name" line (2026-12-18) — user's idea:
       ScienceEcosy-STEM. One line under the lead: "Look closely at the
       name: ScienceEcosySTEM. It's built for everyone in STEM (science,
