@@ -10,6 +10,13 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] About page: "STEM is in the name" line (2026-12-18) — user's idea:
+      ScienceEcosy-STEM. One line under the lead: "Look closely at the
+      name: ScienceEcosySTEM. It's built for everyone in STEM (science,
+      technology, engineering, mathematics and medicine) and beyond: the
+      social sciences and humanities are in here too." (STEM's M is
+      usually mathematics; STEMM adds medicine — both named.) se-v44.
+
 - [x] Homepage hero: "Add to Chrome" / "Add to Firefox" buttons removed
       (2026-12-18) — user: not needed there, the stores are linked
       elsewhere (About, tool finder card, README, Library card text);

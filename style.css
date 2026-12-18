@@ -2563,3 +2563,7 @@ details.fold-section .fold-hint { display: block; color: #64748b; font-size: .85
 details.fold-section[open] > summary { border-bottom: 1px solid #f1f5f9; margin-bottom: .75rem; border-radius: 10px 10px 0 0; }
 details.fold-section > :not(summary) { margin-left: 1rem; margin-right: 1rem; }
 details.fold-section[open] { padding-bottom: .5rem; }
+
+/* About: the STEM-in-the-name line under the lead */
+.hero .name-note { margin-top: .6rem; font-size: 1rem; color: #475569; }
+.hero .name-note strong { color: #2e7f9f; letter-spacing: .04em; }
