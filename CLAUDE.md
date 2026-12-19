@@ -10,6 +10,26 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [ ] Site down: Render suspended the service 2026-12-19 12:09 UTC,
+      "Monthly Quota Exceeded" (free plan's 5 GB bandwidth; ~8 GB by
+      Render's graph, almost all crawlers 15-18 Dec). Back on paying
+      Render or at the 1 Jan reset. Even at the reduced rate (10-50 MB/h)
+      the free 5 GB lasts ~10 days, so the domain now sits behind our own
+      Cloudflare zone (free plan, same account as R2; nameservers
+      aida/andronicus.ns.cloudflare.com, switched at Namecheap 2026-12-19).
+      DNS: root A 216.24.57.1 + www CNAME scienceecosystem.onrender.com
+      proxied; iCloud mail records (2x MX, SPF, apple-domain, DKIM CNAME
+      sig1._domainkey) DNS only: the DKIM CNAME must stay grey. SSL Full
+      (strict), Always HTTPS on. Code (committed, deploys with the first
+      deploy after the suspension lifts):
+      - clientIp(req) prefers CF-Connecting-IP, since req.ip would be a
+        shared Cloudflare edge address; the rate limiter uses it.
+      - .js/.css: "public, max-age=0, s-maxage=600" (browsers revalidate,
+        Cloudflare keeps 10 min). html/json/service-worker.js stay no-cache.
+      Still to do: a Cloudflare cache rule for /api/openalex/* (and other
+      GETs with public Cache-Control). Needs a Cloudflare API token from
+      the user ("Zone: Cache Rules, Edit").
+
 - [x] BOOM paper page: "No code/data records matched" + no reference
       lists again (2026-12-18) — user paste of W7164347296 live. The
       OpenAlex key's $1 budget was used up again (budget day runs to

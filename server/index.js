@@ -140,6 +140,14 @@ const SESSION_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
 
 const app = express();
 app.set("trust proxy", 1);
+// The domain now sits behind our own Cloudflare zone, in front of Render's.
+// req.ip would then be a Cloudflare edge address shared by many visitors, so
+// prefer CF-Connecting-IP (Cloudflare sets and overwrites it on every proxied
+// request, so a visitor can't forge it). Falls back to req.ip locally.
+function clientIp(req) {
+  const cf = req.get("cf-connecting-ip");
+  return (cf && cf.length < 64 ? cf.trim() : "") || req.ip || "unknown";
+}
 // A whole library view can be cited at once — well past express.json's
 // 100kb default. Parsed here first; the global parser below then skips it.
 app.use("/api/cite", express.json({ limit: "5mb" }));
@@ -314,7 +322,7 @@ let _rateLimiterSeq = 0;
 function rateLimiter(windowMs, max) {
   const scope = ++_rateLimiterSeq;
   return (req, res, next) => {
-    const key = `${scope}|${req.ip || "unknown"}`;
+    const key = `${scope}|${clientIp(req)}`;
     const now = Date.now();
     const cutoff = now - windowMs;
     const hits = (_rateBuckets.get(key) || []).filter(t => t > cutoff);
@@ -2598,11 +2606,16 @@ app.use(express.static(staticRoot, {
   extensions: ["html"],
   setHeaders(res, filePath) {
     const ext = path.extname(filePath).toLowerCase();
-    if (ext === ".html" || ext === ".js" || ext === ".json") {
+    const base = path.basename(filePath);
+    if (ext === ".html" || ext === ".json" || base === "service-worker.js") {
       // Always fetch fresh — these files change with every deploy
       res.set("Cache-Control", "no-cache");
-    } else if (ext === ".css") {
-      res.set("Cache-Control", "no-cache");
+    } else if (ext === ".js" || ext === ".css") {
+      // Browsers still revalidate every time (max-age=0), but Cloudflare may
+      // keep a copy for 10 minutes (s-maxage), so repeat requests for the
+      // same script stop counting against Render's bandwidth. A deploy shows
+      // up within 10 minutes, or at once after a Cloudflare cache purge.
+      res.set("Cache-Control", NODE_ENV === "production" ? "public, max-age=0, s-maxage=600" : "no-cache");
     } else {
       // Images, fonts, icons — stable, cache for 7 days
       res.set("Cache-Control", NODE_ENV === "production" ? "public, max-age=604800" : "no-cache");
