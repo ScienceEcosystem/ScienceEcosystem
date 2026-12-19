@@ -2065,6 +2065,11 @@ async function openAlexSingles(ids, select) {
   return ids.map((id) => found.get(id)).filter(Boolean);
 }
 
+// The same OpenAlex answer is fine for every visitor, so Cloudflare (our zone,
+// cache rule on /api/openalex/*) may keep it 6 h: repeat views then cost
+// neither Render bandwidth nor OpenAlex budget. Browsers keep it 5 min.
+// Refusals (403 for crawler lists, 429, 5xx) are never stored.
+const OPENALEX_EDGE_CACHE = "public, max-age=300, s-maxage=21600";
 app.get(/^\/api\/openalex\/(.*)$/, async (req, res) => {
   const upstreamPath = req.params[0];
   const crawler = visitorKind(req.get("user-agent")).kind !== "people";
@@ -2078,6 +2083,7 @@ app.get(/^\/api\/openalex\/(.*)$/, async (req, res) => {
   const cached = OPENALEX_PROXY_CACHE.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     if (cached.retryAfter) res.setHeader("Retry-After", cached.retryAfter);
+    res.setHeader("Cache-Control", cached.status === 200 ? OPENALEX_EDGE_CACHE : "no-store");
     return res.status(cached.status).type(cached.contentType).send(cached.body);
   }
   if (crawler && !isOpenAlexSingleton(upstreamPath)) {
@@ -2128,6 +2134,7 @@ app.get(/^\/api\/openalex\/(.*)$/, async (req, res) => {
       OPENALEX_PROXY_CACHE.set(cacheKey, { status, contentType, body, retryAfter: retryAfter || "300", expiresAt: Date.now() + 5 * 60 * 1000 });
     }
     if (retryAfter) res.setHeader("Retry-After", retryAfter);
+    res.setHeader("Cache-Control", status === 200 ? OPENALEX_EDGE_CACHE : "no-store");
     res.status(status).type(contentType).send(body);
   } catch (e) {
     res.status(502).json({ error: "OpenAlex upstream request failed" });

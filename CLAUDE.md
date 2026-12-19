@@ -26,9 +26,12 @@ BUGS / QUICK FIXES
         shared Cloudflare edge address; the rate limiter uses it.
       - .js/.css: "public, max-age=0, s-maxage=600" (browsers revalidate,
         Cloudflare keeps 10 min). html/json/service-worker.js stay no-cache.
-      Still to do: a Cloudflare cache rule for /api/openalex/* (and other
-      GETs with public Cache-Control). Needs a Cloudflare API token from
-      the user ("Zone: Cache Rules, Edit").
+      - OpenAlex proxy: 200 -> "public, max-age=300, s-maxage=21600"
+        (OPENALEX_EDGE_CACHE), everything else no-store.
+      CLOUDFLARE_API_TOKEN is in .env (Cache Rules Edit). Next: a cache rule
+      making /api/openalex/*, /api/paper/artifacts, /api/paper/living-evidence,
+      /api/journal/integrity, /api/avatar/*, /api/integrations/{alphafold,
+      string}/* eligible for cache with edge TTL = respect origin.
 
 - [x] BOOM paper page: "No code/data records matched" + no reference
       lists again (2026-12-18) — user paste of W7164347296 live. The
