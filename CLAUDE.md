@@ -28,10 +28,18 @@ BUGS / QUICK FIXES
         Cloudflare keeps 10 min). html/json/service-worker.js stay no-cache.
       - OpenAlex proxy: 200 -> "public, max-age=300, s-maxage=21600"
         (OPENALEX_EDGE_CACHE), everything else no-store.
-      CLOUDFLARE_API_TOKEN is in .env (Cache Rules Edit). Next: a cache rule
-      making /api/openalex/*, /api/paper/artifacts, /api/paper/living-evidence,
-      /api/journal/integrity, /api/avatar/*, /api/integrations/{alphafold,
-      string}/* eligible for cache with edge TTL = respect origin.
+      - Cloudflare cache rules created 2026-12-20 via CLOUDFLARE_API_TOKEN
+        (.env; Zone Read, Cache Rules Edit, Cache Purge). Rule 1, whole
+        site: browser TTL = respect origin (Cloudflare's default would
+        raise js/css to 4 h). Rule 2: /api/openalex/*, /api/paper/artifacts,
+        /api/paper/living-evidence, /api/journal/integrity, alphafold/model
+        and string/image are cacheable, edge TTL "bypass_by_default" (kept
+        only when the response has a public Cache-Control). /api/avatar is
+        left out on purpose: a replaced or deleted picture would linger a day.
+      Not testable while suspended. After the first deploy: check
+      cf-cache-status goes MISS -> HIT, that logins and library are never
+      cached, and the [bandwidth] log. Purge the cache after each deploy.
+      Render overage with a card on file is $0.15/GB (no card = suspended).
 
 - [x] BOOM paper page: "No code/data records matched" + no reference
       lists again (2026-12-18) — user paste of W7164347296 live. The
