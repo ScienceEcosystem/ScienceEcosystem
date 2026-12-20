@@ -30,6 +30,7 @@ import refcheckRoutes from "./refcheck.js";
 import integrationRoutes from "./integrations.js";
 import { BoundedCache, memoryReport } from "./memcache.js";
 import { visitorKind } from "./visitor-kind.js";
+import { createBandwidthGuard } from "./bandwidth-guard.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -196,8 +197,16 @@ app.use((req, res, next) => {
 // page can make the browser *send* our cookies, but can't *read* csrf_token
 // (different origin), so it can never produce a matching header.
 const CSRF_COOKIE = "csrf_token";
+// Cloudflare won't keep a copy of a response that sets a cookie, so files and
+// public data that are the same for everyone go out without one. The page
+// itself and calls like /api/me still set it. Keep the API paths in step with
+// the Cloudflare cache rule.
+const SHARED_FILE = /\.(?:js|mjs|css|map|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|wasm)$/i;
+const SHARED_API = /^\/api\/(?:openalex\/|paper\/(?:artifacts|living-evidence)$|journal\/integrity$|integrations\/(?:alphafold\/model|string\/image)$)/;
+const isShared = (req) => (req.method === "GET" || req.method === "HEAD")
+  && (SHARED_API.test(req.path) || (SHARED_FILE.test(req.path) && !req.path.startsWith("/api/")));
 app.use((req, res, next) => {
-  if (!req.cookies?.[CSRF_COOKIE]) {
+  if (!req.cookies?.[CSRF_COOKIE] && !isShared(req)) {
     res.cookie(CSRF_COOKIE, crypto.randomBytes(24).toString("hex"), {
       httpOnly: false,
       sameSite: "lax",
@@ -238,6 +247,7 @@ app.use((req, res, next) => {
 // 10 min ("[bandwidth]"), then reset. Bytes are before Render's compression,
 // so read them as proportions. Nothing about a visitor is kept.
 const BW_TALLY = new Map();
+const bandwidthGuard = createBandwidthGuard(() => pool); // monthly limit, server/bandwidth-guard.js
 function bwGroup(path) {
   if (path.startsWith("/api/")) return path.split("/").slice(0, 4).join("/").replace(/\/[^/]*\d[^/]*$/, "/:id");
   const ext = (path.match(/\.([a-z0-9]+)$/i) || [])[1];
@@ -250,7 +260,8 @@ app.use((req, res, next) => {
   const write = res.write, end = res.end;
   res.write = function (c, enc, cb) { count(c, enc); return write.call(this, c, enc, cb); };
   res.end = function (c, enc, cb) { count(c, enc); return end.call(this, c, enc, cb); };
-  res.on("finish", () => {
+  res.on("close", () => {
+    bandwidthGuard.count(bytes, res.getHeader("content-type"));
     if (BW_TALLY.size > 2000) return;
     const key = visitorKind(req.get("user-agent")).kind + " " + bwGroup(req.path);
     const t = BW_TALLY.get(key) || { bytes: 0, n: 0 };
@@ -259,6 +270,12 @@ app.use((req, res, next) => {
   });
   next();
 });
+app.use(bandwidthGuard.middleware);
+// Render stops the old server on every deploy: save the count first.
+process.once("SIGTERM", () => {
+  setTimeout(() => process.exit(0), 3000).unref();
+  bandwidthGuard.flush().then(() => process.exit(0));
+});
 setInterval(() => {
   if (!BW_TALLY.size) return;
   const rows = [...BW_TALLY.entries()].sort((a, b) => b[1].bytes - a[1].bytes);
@@ -266,7 +283,7 @@ setInterval(() => {
   const byKind = {};
   rows.forEach(([k, t]) => { const kind = k.split(" ")[0]; byKind[kind] = (byKind[kind] || 0) + t.bytes; });
   const mb = (b) => (b / 1048576).toFixed(1) + "MB";
-  console.log("[bandwidth] 10 min total " + mb(total) + " | by kind: " + Object.entries(byKind).sort((a, b) => b[1] - a[1]).map(([k, b]) => k + " " + mb(b)).join(", "));
+  console.log("[bandwidth] 10 min total " + mb(total) + " | " + bandwidthGuard.summary() + " | by kind: " + Object.entries(byKind).sort((a, b) => b[1] - a[1]).map(([k, b]) => k + " " + mb(b)).join(", "));
   console.log("[bandwidth] top: " + rows.slice(0, 15).map(([k, t]) => k + " " + mb(t.bytes) + " (" + t.n + ")").join(" | "));
   BW_TALLY.clear();
 }, 10 * 60 * 1000).unref();

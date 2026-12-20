@@ -10,7 +10,22 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
-- [ ] Site down: Render suspended the service 2026-12-19 12:09 UTC,
+- [x] Monthly bandwidth safeguard (2026-12-20): user added a card at
+      Render (overage $0.15/GB, no spending cap there), so the app has its
+      own cap: server/bandwidth-guard.js. Month total in bandwidth_months
+      (saved every minute + on SIGTERM). Limit BANDWIDTH_LIMIT_GB, default
+      4.5. Ahead of the month's pace: ai-training/other bots get 429;
+      10% further or 85% used: google/bing/ai-search too; 100%: everyone
+      gets a small 503 "Back on 1 <month>" page. robots.txt is exempt.
+      Count is an estimate: text at 60%, binaries in full, +1500 bytes per
+      request (app wrote 730 MB where Render metered 403 MB over 18 h).
+      December starts at 0 on the 20th, so up to 4.5 GB extra this month.
+      Also: every response set the csrf_token cookie, so Cloudflare cached
+      nothing (cf-cache-status DYNAMIC). Shared files and public API data
+      now go out without it (SHARED_FILE / SHARED_API in server/index.js;
+      keep SHARED_API in step with the Cloudflare cache rule).
+
+- [x] Site down: Render suspended the service 2026-12-19 12:09 UTC,
       "Monthly Quota Exceeded" (free plan's 5 GB bandwidth; ~8 GB by
       Render's graph, almost all crawlers 15-18 Dec). Back on paying
       Render or at the 1 Jan reset. Even at the reduced rate (10-50 MB/h)
