@@ -29,6 +29,12 @@ BUGS / QUICK FIXES
       Cloudflare too. Only a proxied CNAME (@ -> scienceecosystem.
       onrender.com) goes through our zone; www has one and does. User has to
       change it (the token has no DNS permission). Then recheck MISS -> HIT.
+      Done 2026-12-20: CNAME in place, scripts/images/OpenAlex/artifacts go
+      MISS -> HIT; pages, /api/me and /api/library BYPASS. Mail records OK.
+      Open: Cloudflare's AI-bot blocking prepends a managed block to
+      robots.txt that also disallows AI search and user agents (ChatGPT-User,
+      OAI-SearchBot, PerplexityBot, Claude-User...), not just training bots.
+      User to decide in the Cloudflare dashboard.
 
 - [x] Site down: Render suspended the service 2026-12-19 12:09 UTC,
       "Monthly Quota Exceeded" (free plan's 5 GB bandwidth; ~8 GB by
