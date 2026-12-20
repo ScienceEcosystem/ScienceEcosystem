@@ -31,10 +31,11 @@ BUGS / QUICK FIXES
       change it (the token has no DNS permission). Then recheck MISS -> HIT.
       Done 2026-12-20: CNAME in place, scripts/images/OpenAlex/artifacts go
       MISS -> HIT; pages, /api/me and /api/library BYPASS. Mail records OK.
-      Open: Cloudflare's AI-bot blocking prepends a managed block to
-      robots.txt that also disallows AI search and user agents (ChatGPT-User,
-      OAI-SearchBot, PerplexityBot, Claude-User...), not just training bots.
-      User to decide in the Cloudflare dashboard.
+      AI crawlers (user's choice in the Cloudflare dashboard, 2026-12-20):
+      AI search and assistants allowed, training crawlers blocked, managed
+      robots.txt off. Retested by user agent: ChatGPT, Claude, Perplexity,
+      Mistral, DuckAssist, Google, Bing get 200; GPTBot, ClaudeBot, CCBot,
+      Bytespider, Amazonbot get 403; meta-externalagent still gets 200.
 
 - [x] Site down: Render suspended the service 2026-12-19 12:09 UTC,
       "Monthly Quota Exceeded" (free plan's 5 GB bandwidth; ~8 GB by
