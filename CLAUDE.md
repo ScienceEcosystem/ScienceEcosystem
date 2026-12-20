@@ -24,6 +24,11 @@ BUGS / QUICK FIXES
       nothing (cf-cache-status DYNAMIC). Shared files and public API data
       now go out without it (SHARED_FILE / SHARED_API in server/index.js;
       keep SHARED_API in step with the Cloudflare cache rule).
+      Still DYNAMIC after that: the root domain is an A record, and
+      Cloudflare skips our zone for A records when the host (Render) is on
+      Cloudflare too. Only a proxied CNAME (@ -> scienceecosystem.
+      onrender.com) goes through our zone; www has one and does. User has to
+      change it (the token has no DNS permission). Then recheck MISS -> HIT.
 
 - [x] Site down: Render suspended the service 2026-12-19 12:09 UTC,
       "Monthly Quota Exceeded" (free plan's 5 GB bandwidth; ~8 GB by
