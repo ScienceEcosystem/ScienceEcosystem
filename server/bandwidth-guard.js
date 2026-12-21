@@ -10,16 +10,18 @@
 //   100% of the limit               → everyone gets a tiny "back soon" page
 //
 // The count is an estimate, set to run slightly high. Render compresses text
-// after it leaves the app: over 18 hours in December 2026 the app wrote 730 MB
-// and Render metered 403 MB. Images and other binaries count in full, text at
-// 60%, plus a fixed amount per request for headers and our own outgoing calls.
+// after it leaves the app. Measured: 18 h on 18-19 Dec 2026, app 730 MB vs
+// Render 403 MB; 22 h on 20-21 Dec (mostly big OpenAlex JSON lists, which
+// compress well), app 943 MB vs Render 246 MB, where text at 30% gives about
+// 330 MB. Images and other binaries count in full, text at 30%, plus a fixed
+// amount per request for headers and our own outgoing calls.
 // Copies that Cloudflare serves never reach the app and cost nothing.
 
 import { visitorKind } from "./visitor-kind.js";
 
 const GB = 1024 ** 3;
 const PER_REQUEST = 1500;
-const TEXT_SHARE = 0.6;
+const TEXT_SHARE = 0.3;
 const TEXT_TYPE = /^(text\/|application\/(json|javascript|xml|manifest|ld\+json)|image\/svg)/i;
 
 // 4.5 rather than 5 leaves room for what the app can't see itself.

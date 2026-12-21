@@ -19,6 +19,11 @@ BUGS / QUICK FIXES
       gets a small 503 "Back on 1 <month>" page. robots.txt is exempt.
       Count is an estimate: text at 60%, binaries in full, +1500 bytes per
       request (app wrote 730 MB where Render metered 403 MB over 18 h).
+      2026-12-21: text share lowered to 30%: with traffic mostly big OpenAlex
+      JSON lists, 0.6 overcounted ~2.5x (est. 0.59 GB vs Render ~0.25 GB in
+      22 h) and would have closed the site at ~1.8 GB real. Google crawling
+      nearly stopped after the 19-20 Dec suspension (30 h of 503s); expect
+      it to recover over days.
       December starts at 0 on the 20th, so up to 4.5 GB extra this month.
       Also: every response set the csrf_token cookie, so Cloudflare cached
       nothing (cf-cache-status DYNAMIC). Shared files and public API data
