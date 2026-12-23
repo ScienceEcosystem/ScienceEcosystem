@@ -60,6 +60,8 @@ BUGS / QUICK FIXES
       now also fails when script-src has 'unsafe-inline'/wildcards/github.io
       /whole jsdelivr, and when 12 served pages contain inline scripts,
       on*= handlers or javascript: links (verified it flags the old pages).
+      Live 2026-12-23: security check 70/0, 16 public pages clean in the
+      browser test; user confirmed library Info, Cite and Screen work.
 
 - [x] BibTeX keys = surname + year only (2026-12-23) — user found the
       title word annoying (Hill2017global → Hill2017). scripts/cite.js
