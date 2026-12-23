@@ -1,11 +1,18 @@
-// living-paper.js — mounts the real, already-rendered Quarto manuscript from
-// GitHub Pages inside an iframe (srcdoc, so it stays same-origin-scriptable
-// from this page) and overlays clickable evidence badges wherever
-// evidence.json's claim labels match an element id Quarto already assigns
-// to every numbered figure/table in its own output.
+// living-paper.js — shows the real, already-rendered Quarto manuscript from
+// GitHub Pages in a sandboxed iframe loaded from its own github.io address,
+// and lists evidence.json's claims (code + data per figure/table) in the
+// sidebar's Evidence tab, each with a "jump to" link into the manuscript.
+//
+// SECURITY (2026-12-23): the manuscript used to be copied into this page as
+// a same-origin srcdoc, so any GitHub Pages site named in ?repo= ran its
+// scripts as scienceecosystem.org with the visitor's login. Now it stays on
+// its own origin (github.io), sandboxed without top navigation; this page
+// only reads the manuscript's HTML as text (DOMParser runs no scripts).
 
 const params = new URLSearchParams(window.location.search);
-const repoParam = params.get('repo');        // "owner/repo"
+// "owner/repo" — GitHub's own name rules, nothing else gets near a URL.
+const REPO_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
+const repoParam = REPO_RE.test(params.get('repo') || '') ? params.get('repo') : null;
 // Accept whatever form the linking page passed (OpenAlex always returns the
 // full https://doi.org/... URL, not a bare DOI) and normalize once here,
 // rather than trust every caller to have stripped it already.
@@ -17,6 +24,13 @@ function escapeHtml(s) {
   return String(s == null ? "" : s)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+// Links from evidence.json / Zenodo: https only (escapeHtml alone would let
+// a javascript: URL through).
+function safeUrl(u) {
+  u = String(u || '');
+  return /^https:\/\//i.test(u) ? escapeHtml(u) : '#';
 }
 
 function bindSidebarTabs() {
@@ -39,15 +53,17 @@ function ownerRepoParts(repo) {
   return { owner, name };
 }
 
-async function fetchManuscriptHtml(repo) {
+function pagesUrlOf(repo) {
   const { owner, name } = ownerRepoParts(repo);
-  const pagesUrl = `https://${owner}.github.io/${name}/`;
-  const res = await fetch(pagesUrl);
+  return `https://${owner.toLowerCase()}.github.io/${name}/`;
+}
+
+// The manuscript's HTML as text, parsed without running anything — used for
+// the outline and to see which claim labels exist in this build.
+async function fetchManuscriptDoc(repo) {
+  const res = await fetch(pagesUrlOf(repo));
   if (!res.ok) throw new Error(`Could not fetch manuscript (${res.status})`);
-  const html = await res.text();
-  // Force relative asset URLs (css, images, site_libs) to resolve against
-  // the real GitHub Pages location instead of this page's origin.
-  return html.replace(/<head(\s[^>]*)?>/i, (m) => `${m}<base href="${pagesUrl}">`);
+  return new DOMParser().parseFromString(await res.text(), 'text/html');
 }
 
 // Goes through /api/paper/living-evidence rather than fetching evidence.json
@@ -90,14 +106,14 @@ function evidenceCardHtml(claim) {
   const pipelineHtml = pipeline.length ? `
       <div style="margin-top:.5rem;font-size:.76rem;color:#a37a3c;">
         Data pipeline:
-        ${pipeline.map(p => `<a href="${escapeHtml(p.githubPermalink)}" target="_blank" rel="noopener" style="color:#a37a3c;text-decoration:none;border-bottom:1px dotted #d9b46a;">${escapeHtml(p.label || ('L' + p.lineStart))}</a>`).join(' → ')}
+        ${pipeline.map(p => `<a href="${safeUrl(p.githubPermalink)}" target="_blank" rel="noopener" style="color:#a37a3c;text-decoration:none;border-bottom:1px dotted #d9b46a;">${escapeHtml(p.label || ('L' + p.lineStart))}</a>`).join(' → ')}
       </div>` : '';
 
   const codeBlockHtml = (label, permalink, code) => `
     <div style="margin-top:.6rem;">
       <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:.3rem;">
         <code style="font-size:.75rem;color:#92400e;font-weight:600;">${escapeHtml(label || 'unlabelled chunk')}</code>
-        <a href="${escapeHtml(permalink)}" target="_blank" rel="noopener" style="font-size:.72rem;color:#94a3b8;text-decoration:none;">view ↗</a>
+        <a href="${safeUrl(permalink)}" target="_blank" rel="noopener" style="font-size:.72rem;color:#94a3b8;text-decoration:none;">view ↗</a>
       </div>
       <pre style="margin:0;max-height:260px;overflow:auto;background:#1e1b16;color:#f2e9dc;border-radius:6px;padding:.6rem .7rem;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.74rem;line-height:1.5;"><code>${escapeHtml(code || '')}</code></pre>
     </div>`;
@@ -119,10 +135,10 @@ function evidenceCardHtml(claim) {
     .map(c => codeBlockHtml(c.label, c.githubPermalink, c.code)).join('');
 
   return `
-    <div class="lp-ev-card" style="display:none;margin:.5rem 0 1rem;border:1px solid #fde68a;background:#fffbeb;border-radius:10px;padding:.9rem 1rem;font-family:'Inter',sans-serif;">
+    <div class="lp-ev-card" hidden style="margin:.5rem 0 1rem;border:1px solid #fde68a;background:#fffbeb;border-radius:10px;padding:.9rem 1rem;font-family:'Inter',sans-serif;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem;">
         <span style="font-family:ui-monospace,Menlo,monospace;font-size:.75rem;color:#b45309;font-weight:600;">#| label: ${escapeHtml(claim.label)}</span>
-        <a href="${escapeHtml(claim.githubPermalink)}" target="_blank" rel="noopener" style="font-size:.75rem;color:#94a3b8;text-decoration:none;">view source ↗</a>
+        <a href="${safeUrl(claim.githubPermalink)}" target="_blank" rel="noopener" style="font-size:.75rem;color:#94a3b8;text-decoration:none;">view source ↗</a>
       </div>
       ${claim.caption ? `<p style="font-size:.85rem;color:#334155;margin:.25rem 0 .6rem;">${escapeHtml(claim.caption)}</p>` : ''}
       <div style="font-size:.8rem;color:#475569;">
@@ -141,35 +157,44 @@ function evidenceCardHtml(claim) {
     </div>`;
 }
 
-function injectEvidenceChips(doc, evidence) {
-  if (!evidence || !Array.isArray(evidence.claims)) return { linked: 0, total: 0 };
+// Sidebar Evidence tab: one entry per claim that exists in this build.
+function renderEvidenceList(doc, evidence, jumpTo) {
+  const host = document.getElementById('lpEvidence');
+  if (!evidence || !Array.isArray(evidence.claims)) {
+    host.innerHTML = '<p class="muted" style="font-size:.85rem;">No evidence.json found for this repository.</p>';
+    return { linked: 0, total: 0 };
+  }
+  host.textContent = '';
   let linked = 0;
   evidence.claims.forEach(claim => {
     claim._generatedAt = evidence.generatedAt;
-    const el = doc.getElementById(claim.label);
-    if (!el) return; // Quarto didn't render this id in this build — skip rather than guess
+    if (!doc.getElementById(claim.label)) return; // not rendered in this build — skip rather than guess
     linked++;
-
-    const badge = doc.createElement('button');
-    badge.textContent = '◆ Evidence';
-    badge.setAttribute('type', 'button');
-    badge.style.cssText = 'margin:.4rem 0 .2rem;display:inline-flex;align-items:center;gap:.3rem;'
-      + 'background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:999px;'
-      + 'padding:.2rem .65rem;font-size:.75rem;font-weight:600;cursor:pointer;font-family:Inter,sans-serif;';
-
-    const card = doc.createElement('div');
-    card.innerHTML = evidenceCardHtml(claim);
-    const cardEl = card.firstElementChild;
-
-    badge.addEventListener('click', () => {
-      const open = cardEl.style.display === 'block';
-      doc.querySelectorAll('.lp-ev-card').forEach(c => c.style.display = 'none');
-      cardEl.style.display = open ? 'none' : 'block';
+    const wrap = document.createElement('div');
+    wrap.className = 'lp-ev-entry';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'lp-ev-item';
+    btn.innerHTML = `<span class="lp-ev-dot">◆</span> <code>${escapeHtml(claim.label)}</code>`
+      + (claim.caption ? `<span class="lp-ev-cap">${escapeHtml(claim.caption)}</span>` : '');
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.className = 'lp-ev-jump';
+    jump.textContent = 'Show in manuscript ↓';
+    jump.addEventListener('click', () => jumpTo(claim.label));
+    const holder = document.createElement('div');
+    holder.innerHTML = evidenceCardHtml(claim);
+    const card = holder.firstElementChild;
+    btn.addEventListener('click', () => {
+      const open = !card.hidden;
+      host.querySelectorAll('.lp-ev-card').forEach(c => { c.hidden = true; c.removeAttribute('data-open'); });
+      card.hidden = open;
+      if (!open) { card.setAttribute('data-open', '1'); jumpTo(claim.label); }
     });
-
-    el.insertAdjacentElement('beforebegin', badge);
-    el.insertAdjacentElement('afterend', cardEl);
+    wrap.append(btn, jump, card);
+    host.appendChild(wrap);
   });
+  if (!linked) host.innerHTML = '<p class="muted" style="font-size:.85rem;">None of the claims in evidence.json match a figure or table in this build.</p>';
   return { linked, total: evidence.claims.length };
 }
 
@@ -251,14 +276,14 @@ async function loadLinksAndResearchObjects(repo) {
   const { owner, name } = ownerRepoParts(repo);
 
   linksEl.innerHTML = `
-    <div class="reference-item" onclick="window.open('https://github.com/${escapeHtml(owner)}/${escapeHtml(name)}','_blank')">
+    <a class="reference-item lp-link" href="https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name)}" target="_blank" rel="noopener">
       <strong style="font-size:.85rem;">GitHub repository</strong>
       <p class="muted small">${escapeHtml(repo)}</p>
-    </div>
-    <div class="reference-item" onclick="window.open('/api/paper/living-evidence?repo=${encodeURIComponent(repo)}','_blank')">
+    </a>
+    <a class="reference-item lp-link" href="/api/paper/living-evidence?repo=${encodeURIComponent(repo)}" target="_blank" rel="noopener">
       <strong style="font-size:.85rem;">evidence.json</strong>
       <p class="muted small">Raw claim → code/data manifest — via ScienceEcosystem, works whether the repo committed its own or not</p>
-    </div>
+    </a>
   `;
 
   if (!doi) { roEl.innerHTML = '<p class="muted">No DOI — cannot search Zenodo.</p>'; return; }
@@ -272,10 +297,10 @@ async function loadLinksAndResearchObjects(repo) {
     roEl.innerHTML = hits.map(h => {
       const md = h.metadata || {};
       const url = h.links?.html || `https://zenodo.org/records/${h.id}`;
-      return `<div class="reference-item" onclick="window.open('${escapeHtml(url)}','_blank')">
+      return `<a class="reference-item lp-link" href="${safeUrl(url)}" target="_blank" rel="noopener">
         <strong style="font-size:.82rem;">${escapeHtml(md.title || 'Untitled')}</strong>
         <p class="muted small">${escapeHtml(md.resource_type?.type || 'Record')}</p>
-      </div>`;
+      </a>`;
     }).join('');
   } catch (e) {
     roEl.innerHTML = '<p class="muted">Could not load research objects.</p>';
@@ -283,16 +308,18 @@ async function loadLinksAndResearchObjects(repo) {
 }
 
 // ---- sidebar: outline from the mounted manuscript's own headings ----
-function buildOutline(doc) {
+function buildOutline(doc, jumpTo) {
   const host = document.getElementById('lpOutline');
   const headings = doc.querySelectorAll('#quarto-document-content h1, #quarto-document-content h2');
   if (!headings.length) { host.innerHTML = '<p class="muted" style="font-size:.85rem;">No headings found.</p>'; return; }
   host.innerHTML = '';
   headings.forEach(h => {
+    const id = h.id || (h.closest('section[id]') || {}).id;
     const a = document.createElement('a');
     a.className = 'outline-item' + (h.tagName === 'H2' ? ' h2' : '');
     a.textContent = h.textContent;
-    a.addEventListener('click', () => h.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    a.href = '#';
+    a.addEventListener('click', (e) => { e.preventDefault(); if (id) jumpTo(id); });
     host.appendChild(a);
   });
 }
@@ -319,33 +346,33 @@ async function init() {
   const coverageEl = document.getElementById('lpCoverage');
   const coverageInline = document.getElementById('lpCoverageInline');
 
+  const pagesUrl = pagesUrlOf(repoParam);
+  // Changing only the #fragment scrolls the (cross-origin) frame there
+  // without reloading it.
+  const jumpTo = (id) => { frame.src = pagesUrl + '#' + encodeURIComponent(id); };
+  frame.src = pagesUrl;
+
   try {
-    const [html, { tier, evidence }] = await Promise.all([
-      fetchManuscriptHtml(repoParam),
+    const [doc, { tier, evidence }] = await Promise.all([
+      fetchManuscriptDoc(repoParam),
       fetchEvidence(repoParam)
     ]);
+    const { linked, total } = renderEvidenceList(doc, evidence, jumpTo);
+    buildOutline(doc, jumpTo);
 
-    frame.addEventListener('load', () => {
-      const doc = frame.contentDocument;
-      const { linked, total } = injectEvidenceChips(doc, evidence);
-      buildOutline(doc);
-
-      const badge = tierBadgeHtml(tier);
-      const pct = total ? Math.round((linked / total) * 100) : 0;
-      const summary = evidence
-        ? `<div class="lp-coverage"><strong>${linked}/${total}</strong>&nbsp;claims linked to code &amp; data (${pct}%)</div>${badge ? `<div style="margin-top:.4rem;">${badge}</div>` : ''}`
-        : '<p class="muted" style="font-size:.85rem;">No evidence.json found for this repository.</p>';
-      coverageEl.innerHTML = summary;
-      coverageInline.innerHTML = evidence
-        ? `<strong>${linked}/${total}</strong>&nbsp;claims linked ${badge}`
-        : 'No evidence manifest found';
-    }, { once: true });
-
-    frame.srcdoc = html;
+    const badge = tierBadgeHtml(tier);
+    const pct = total ? Math.round((linked / total) * 100) : 0;
+    coverageEl.innerHTML = evidence
+      ? `<div class="lp-coverage"><strong>${linked}/${total}</strong>&nbsp;claims linked to code &amp; data (${pct}%)</div>${badge ? `<div style="margin-top:.4rem;">${badge}</div>` : ''}`
+        + (linked ? '<p class="muted" style="font-size:.8rem;margin:.4rem 0 0;">Open the <strong>Evidence</strong> tab for each result\'s code and data.</p>' : '')
+      : '<p class="muted" style="font-size:.85rem;">No evidence.json found for this repository.</p>';
+    coverageInline.innerHTML = evidence
+      ? `<strong>${linked}/${total}</strong>&nbsp;claims linked ${badge}`
+      : 'No evidence manifest found';
   } catch (e) {
-    document.querySelector('.pdf-main-body').innerHTML =
-      `<p style="padding:2rem;color:#c0392b;">Could not load the living manuscript: ${escapeHtml(e.message)}</p>`;
-    coverageEl.innerHTML = '<p class="muted">—</p>';
+    coverageEl.innerHTML = `<p class="muted">Could not read the manuscript: ${escapeHtml(e.message)}</p>`;
+    coverageInline.innerHTML = '—';
+    document.getElementById('lpEvidence').innerHTML = '<p class="muted">—</p>';
   }
 }
 

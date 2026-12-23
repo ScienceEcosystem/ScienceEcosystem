@@ -256,3 +256,8 @@ window.installPWA = function () {
     deferredInstallPrompt = null;
   });
 };
+// No inline onclick (CSP): wire the footer button here. session.js is deferred.
+(function () {
+  const btn = document.getElementById("installAppBtn");
+  if (btn && !btn.dataset.bound) { btn.dataset.bound = "1"; btn.addEventListener("click", () => window.installPWA()); }
+})();

@@ -27,7 +27,7 @@ function check(cond, label) { (cond ? ok : failures).push(label); }
 
 // node:http(s) rather than fetch(): fetch won't send a Host header, which a
 // local production-mode server needs (it redirects other hosts to the site).
-function get(path, { cookie = true, method = "GET" } = {}) {
+function get(path, { cookie = true, method = "GET", body = false } = {}) {
   const headers = { "User-Agent": UA };
   if (cookie) headers.Cookie = COOKIE;
   if (/^http:\/\/(localhost|127\.0\.0\.1)/.test(BASE)) { headers["X-Forwarded-Proto"] = "https"; headers.Host = "scienceecosystem.org"; }
@@ -35,8 +35,10 @@ function get(path, { cookie = true, method = "GET" } = {}) {
   const lib = url.protocol === "https:" ? https : http;
   return new Promise((resolve, reject) => {
     const req = lib.request(url, { method, headers, timeout: 30000 }, (res) => {
-      res.resume();
-      res.on("end", () => resolve({ status: res.statusCode, headers: { get: (n) => {
+      const chunks = [];
+      if (body) res.on("data", (c) => chunks.push(c)); else res.resume();
+      res.on("end", () => resolve({ status: res.statusCode, text: () => Buffer.concat(chunks).toString("utf8"),
+        headers: { get: (n) => {
         const v = res.headers[n.toLowerCase()]; return v == null ? null : [].concat(v).join(", "); } } }));
     });
     req.on("timeout", () => req.destroy(new Error("timeout " + path)));
@@ -101,6 +103,35 @@ for (const p of ["/server/index.js", "/routes/paper.js", "/CLAUDE.md", "/README.
   const h = (n) => home.headers.get(n) || "";
   check(/max-age=\d+/.test(h("strict-transport-security")), "Strict-Transport-Security set");
   check(/default-src/.test(h("content-security-policy")), "Content-Security-Policy set");
+  // Strict script policy (2026-12-23): no inline scripts, and no script hosts
+  // where anyone can publish files (a whole CDN, *.github.io).
+  const csp = h("content-security-policy");
+  const scriptSrc = (csp.match(/script-src([^;]*)/) || ["", ""])[1];
+  check(scriptSrc && !/'unsafe-inline'|'unsafe-eval'/.test(scriptSrc), "CSP script-src has no 'unsafe-inline' / 'unsafe-eval'");
+  check(scriptSrc && !/\*|cdn\.jsdelivr\.net(\s|$)|cdn\.jsdelivr\.net\/(\s|$)|github\.io/.test(scriptSrc), "CSP script-src lists no wildcard or open-publishing hosts");
+  check(/base-uri 'self'(;|$)/.test(csp) && /frame-ancestors 'self'/.test(csp) && /object-src 'none'/.test(csp), "CSP base-uri / frame-ancestors / object-src locked");
+}
+
+// 5b. Pages carry no inline code (it would be blocked by the CSP above, so
+// any found here is a broken button as well as a weaker page).
+{
+  const pages = ["/", "/search.html?q=test", "/paper.html?id=W3103727569", "/topic.html?id=Insulin",
+    "/library.html", "/pdf-viewer.html", "/living-paper.html", "/research-tools.html", "/settings-profile.html",
+    "/profile.html", "/admin.html", "/offline.html"];
+  for (const p of pages) {
+    const r = await get(p, { cookie: false, body: true });
+    const body = r.text();
+    const inline = [...body.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+      .filter(m => !/\bsrc=/.test(m[1]) && !/application\/(ld\+)?json/.test(m[1]) && m[2].trim()).length;
+    const handlers = (body.match(/<[a-z][^>]*\son[a-z]+\s*=\s*["']/gi) || []).length;
+    const jsUrls = (body.match(/(href|src|action)\s*=\s*["']\s*javascript:/gi) || []).length;
+    check(r.status === 200 && !inline && !handlers && !jsUrls,
+          `${p.split("?")[0]} has no inline scripts/handlers (HTTP ${r.status}, ${inline} scripts, ${handlers} on*=, ${jsUrls} javascript:)`);
+  }
+}
+{
+  const home = await get("/", { cookie: false });
+  const h = (n) => home.headers.get(n) || "";
   check(h("x-content-type-options") === "nosniff", "X-Content-Type-Options nosniff");
   check(/SAMEORIGIN|DENY/i.test(h("x-frame-options")), "X-Frame-Options set");
   check(!h("x-powered-by"), "no X-Powered-By banner");

@@ -50,7 +50,7 @@
   <main id="main" class="container">
     <!-- On-page search input that runs unified results (works + authors + topics) -->
     <section class="panel" aria-label="Search">
-      <form class="search-wrap" onsubmit="handleUnifiedSearch(); return false;">
+      <form class="search-wrap" id="unifiedSearchForm">
         <label class="visually-hidden" for="unifiedSearchInput">Search</label>
         <input id="unifiedSearchInput" class="input" type="text" placeholder="Search papers, people, datasets..." />
         <button class="btn btn-primary" type="submit">Search</button>

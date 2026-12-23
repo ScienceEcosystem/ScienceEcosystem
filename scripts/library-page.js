@@ -62,7 +62,7 @@
         // once you're typing a name to jump straight to it.
         const matches=active.filter(c=>c.name.toLowerCase().includes(f));
         list.innerHTML=matches.length
-          ? matches.map(c=>`<li data-id="${c.id}" style="${rowStyle}" onmouseenter="this.style.background='#f8fafc'" onmouseleave="this.style.background=''">${esc(c.name)}</li>`).join("")
+          ? matches.map(c=>`<li data-id="${c.id}" class="folder-pick-row" style="${rowStyle}">${esc(c.name)}</li>`).join("")
           : `<li style="padding:.6rem 1rem;color:#6b7280;">No collections</li>`;
         return;
       }
@@ -85,6 +85,7 @@
           const hasChildren=byParent.has(String(c.id));
           const li=document.createElement("li");
           li.dataset.id=c.id;
+          li.className="folder-pick-row";
           li.style.cssText=rowStyle;
           li.style.marginLeft=(depth*16)+"px";
           li.innerHTML=`<button type="button" data-toggle="${c.id}" style="width:18px;flex:0 0 18px;border:none;background:none;cursor:${hasChildren?"pointer":"default"};color:#64748b;font-size:.7rem;padding:0;text-align:center;" ${hasChildren?"":"disabled"}>${hasChildren?"▸":""}</button><span style="flex:1 1 auto;">${esc(c.name)}</span>`;

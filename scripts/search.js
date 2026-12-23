@@ -840,7 +840,7 @@ function renderAuthors(authors) {
           "No affiliation";
         return `
           <li class="list-item-wrap">
-            <div class="list-item list-card" onclick="location.href='profile.html?id=${id}'" tabindex="0" role="button">
+            <div class="list-item list-card" data-href="profile.html?id=${id}" tabindex="0" role="button">
               <div class="title">${escapeHtml(a.display_name)}</div>
               <div class="muted">${escapeHtml(inst)}</div>
             </div>
@@ -865,7 +865,7 @@ function renderTopics(topics) {
           : "";
         return `
           <li class="list-item-wrap">
-            <div class="list-item list-card" onclick="location.href='topic.html?id=${encodeURIComponent(id)}'" tabindex="0" role="button">
+            <div class="list-item list-card" data-href="topic.html?id=${encodeURIComponent(id)}" tabindex="0" role="button">
               <div>${escapeHtml(t.display_name)}${badge}</div>${sub}
             </div>
           </li>
@@ -885,7 +885,7 @@ function renderInstitutions(items) {
         const sub = [country, works].filter(Boolean).join(" · ") || "-";
         return `
           <li class="list-item-wrap">
-            <div class="list-item list-card" onclick="location.href='institute.html?id=${encodeURIComponent(id)}'" tabindex="0" role="button">
+            <div class="list-item list-card" data-href="institute.html?id=${encodeURIComponent(id)}" tabindex="0" role="button">
               <div class="title">${escapeHtml(inst.display_name)}</div>
               <div class="muted">${escapeHtml(sub)}</div>
             </div>
@@ -908,12 +908,12 @@ function renderJournals(items) {
         const pubName = j.host_organization_name || j.host_organization_lineage?.[0]?.display_name || null;
         const subLeft = [abbrev, works].filter(Boolean).join(" · ") || "Journal";
         const pubLink = (pubId && pubName)
-          ? `<a href="publisher.html?id=${encodeURIComponent(pubId)}" class="muted" onclick="event.stopPropagation();" aria-label="Go to publisher ${escapeHtml(pubName)}">Publisher: ${escapeHtml(pubName)}</a>`
+          ? `<a href="publisher.html?id=${encodeURIComponent(pubId)}" class="muted" aria-label="Go to publisher ${escapeHtml(pubName)}">Publisher: ${escapeHtml(pubName)}</a>`
           : `<span class="muted">Publisher: ${escapeHtml(pubName || "Unknown")}</span>`;
 
         return `
           <li class="list-item-wrap">
-            <div class="list-item list-card" onclick="location.href='journal.html?id=${encodeURIComponent(srcId)}'" tabindex="0" role="button">
+            <div class="list-item list-card" data-href="journal.html?id=${encodeURIComponent(srcId)}" tabindex="0" role="button">
               <div class="title">${escapeHtml(j.display_name)}</div>
               <div class="muted">${escapeHtml(subLeft)}</div>
               <div>${pubLink}</div>
@@ -935,7 +935,7 @@ function renderPublishers(items) {
         const sub = [works, sources].filter(Boolean).join(" · ") || "Publisher";
         return `
           <li class="list-item-wrap">
-            <div class="list-item list-card" onclick="location.href='publisher.html?id=${encodeURIComponent(id)}'" tabindex="0" role="button">
+            <div class="list-item list-card" data-href="publisher.html?id=${encodeURIComponent(id)}" tabindex="0" role="button">
               <div class="title">${escapeHtml(p.display_name)}</div>
               <div class="muted">${escapeHtml(sub)}</div>
             </div>
@@ -958,7 +958,7 @@ function renderFunders(items) {
         const sub = [country, ftype, works].filter(Boolean).join(" · ") || "Funder";
         return `
           <li class="list-item-wrap">
-            <div class="list-item list-card" onclick="location.href='funders.html?id=${id}'" tabindex="0" role="button">
+            <div class="list-item list-card" data-href="funders.html?id=${id}" tabindex="0" role="button">
               <div class="title">${escapeHtml(f.display_name)}</div>
               <div class="muted">${escapeHtml(sub)}</div>
             </div>
@@ -1015,14 +1015,14 @@ function renderPapers(works, append = false) {
         <span>Papers <span class="muted">(${totalResults.toLocaleString()})</span></span>
         <div id="filters" style="display:flex; align-items:center; gap:.75rem; flex-wrap:wrap;">
           <label>Sort by:
-            <select id="paperFilter" onchange="changeFilter(this.value)">
+            <select id="paperFilter">
               <option value="relevance"${currentFilter==='relevance'?' selected':''}>Relevance</option>
               <option value="citations"${currentFilter==='citations'?' selected':''}>Citations</option>
               <option value="year"${currentFilter==='year'?' selected':''}>Year</option>
             </select>
           </label>
           <label>Order:
-            <select id="orderFilter" onchange="changeOrder(this.value)">
+            <select id="orderFilter">
               <option value="desc"${currentOrder==='desc'?' selected':''}>High to low / Newest</option>
               <option value="asc"${currentOrder==='asc'?' selected':''}>Low to high / Oldest</option>
             </select>
@@ -1256,6 +1256,40 @@ function handleSearch(inputId) {
   if (!query) return;
   window.location.href = `search.html?q=${encodeURIComponent(query)}&sort=${encodeURIComponent(currentFilter)}&order=${encodeURIComponent(currentOrder)}`;
 }
+
+// Header search forms (every page) and the search page's own form. No inline
+// onsubmit handlers: the site's Content-Security-Policy forbids inline script.
+// Without this script the header form still works (action="search.html", q=).
+function bindSearchForms() {
+  document.querySelectorAll("form[data-search-input]").forEach((form) => {
+    if (form.dataset.bound) return;
+    form.dataset.bound = "1";
+    form.addEventListener("submit", (e) => { e.preventDefault(); handleSearch(form.dataset.searchInput); });
+  });
+  const unified = document.getElementById("unifiedSearchForm");
+  if (unified && !unified.dataset.bound) {
+    unified.dataset.bound = "1";
+    unified.addEventListener("submit", (e) => { e.preventDefault(); handleUnifiedSearch(); });
+  }
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindSearchForms);
+else bindSearchForms();
+
+// Result-list cards (authors, topics, institutions, journals, publishers,
+// funders) carry data-href; a link inside a card keeps its own target.
+function openListCard(e) {
+  const card = e.target.closest && e.target.closest(".list-card[data-href]");
+  if (!card || (e.target.closest("a") && card.contains(e.target.closest("a")))) return;
+  if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+  e.preventDefault();
+  location.href = card.dataset.href;
+}
+document.addEventListener("click", openListCard);
+document.addEventListener("keydown", openListCard);
+document.addEventListener("change", (e) => {
+  if (e.target.id === "paperFilter") changeFilter(e.target.value);
+  else if (e.target.id === "orderFilter") changeOrder(e.target.value);
+});
 
 /* ---------- Init ---------- */
 const SEARCH_STATE_KEY = "se_search_state";

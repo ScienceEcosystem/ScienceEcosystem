@@ -21,9 +21,9 @@
       </a>
     </div>
     <div class="nav-center">
-      <form class="nav-search" role="search" aria-label="Site search" onsubmit="handleSearch('searchInput'); return false;">
+      <form class="nav-search" role="search" aria-label="Site search" action="search.html" data-search-input="searchInput">
         <label class="visually-hidden" for="searchInput">Search</label>
-        <input id="searchInput" class="input input-pill" type="text" placeholder="Search..." onkeydown="if(event.key==='Enter') handleSearch('searchInput')"/>
+        <input id="searchInput" name="q" class="input input-pill" type="text" placeholder="Search..."/>
       </form>
     </div>
     <div class="nav-right">

@@ -116,8 +116,12 @@
   // Neutralise resource-loading attributes before any HTML parsing.
   // Safari (WebKit) eagerly fetches src/srcset/poster even inside a DOMParser
   // document that is never attached to the main document.
+  // Wikipedia's mobile HTML also starts with <base href="//en.wikipedia.org/
+  // wiki/">; our CSP (base-uri 'self') refuses it even in a DOMParser copy,
+  // and links are resolved by hand below anyway — drop it.
   function neutralizeResourceAttrs(html) {
     return html
+      .replace(/<base\b[^>]*>/gi, "")
       .replace(/(\s)src=/g, "$1data-src=")
       .replace(/(\s)srcset=/g, "$1data-srcset=")
       .replace(/(\s)poster=/g, "$1data-poster=");

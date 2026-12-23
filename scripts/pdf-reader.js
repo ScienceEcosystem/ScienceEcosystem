@@ -1276,7 +1276,7 @@ function buildRefTooltipHtml(refNum) {
       ${authors ? `<div style="font-size:.78rem;color:#475569;margin-bottom:.15rem;">${escapeHtml(authors)}${hasMore ? ' et al.' : ''}</div>` : ''}
       ${extracted.year ? `<div style="font-size:.75rem;color:#64748b;margin-bottom:.4rem;">${escapeHtml(String(extracted.year))}</div>` : ''}
       <div style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:center;">
-        <button onclick="handleReferenceClick(${n})" style="font-size:.73rem;padding:.15rem .5rem;background:#0284c7;color:#fff;border:none;border-radius:4px;cursor:pointer;">View in Refs ↗</button>
+        <button data-action="ref" data-n="${n}" style="font-size:.73rem;padding:.15rem .5rem;background:#0284c7;color:#fff;border:none;border-radius:4px;cursor:pointer;">View in Refs ↗</button>
         ${extracted.doi ? `<a href="https://doi.org/${encodeURIComponent(extracted.doi)}" target="_blank" style="font-size:.73rem;color:#0284c7;text-decoration:none;">DOI →</a>` : ''}
       </div>`;
   }
@@ -1292,7 +1292,7 @@ function buildRefTooltipHtml(refNum) {
     ${authors ? `<div style="font-size:.78rem;color:#475569;margin-bottom:.15rem;">${escapeHtml(authors)}${hasMore ? ' et al.' : ''}</div>` : ''}
     ${w.publication_year ? `<div style="font-size:.75rem;color:#64748b;margin-bottom:.4rem;">${w.publication_year}</div>` : ''}
     <div style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:center;">
-      <button onclick="handleReferenceClick(${n})" style="font-size:.73rem;padding:.15rem .5rem;background:#0284c7;color:#fff;border:none;border-radius:4px;cursor:pointer;">View in Refs ↗</button>
+      <button data-action="ref" data-n="${n}" style="font-size:.73rem;padding:.15rem .5rem;background:#0284c7;color:#fff;border:none;border-radius:4px;cursor:pointer;">View in Refs ↗</button>
       ${cleanId ? `<a href="/paper.html?id=${escapeHtml(cleanId)}" target="_blank" style="font-size:.73rem;color:#0284c7;text-decoration:none;">Paper page →</a>` : ''}
     </div>`;
 }
@@ -1638,7 +1638,7 @@ function buildOutlineHTML(items, depth) {
       const sub = item.items && item.items.length ? buildOutlineHTML(item.items, depth + 1) : '';
       return '<li style="margin:.15rem 0;">' +
         '<a href="#" data-outline-dest="' + escapeHtml(dest) + '" style="font-size:.83rem;color:#1e3a5f;text-decoration:none;display:block;padding:.2rem .3rem;border-radius:4px;" ' +
-        'onmouseenter="this.style.background=\'#e8f0f7\'" onmouseleave="this.style.background=\'\'">' +
+        'class="pdf-outline-link">' +
         escapeHtml(item.title || 'Section') + '</a>' + sub + '</li>';
     }).join('') + '</ul>';
 }
@@ -2089,13 +2089,13 @@ async function loadReferencesFromOpenAlex(paper) {
       const hasMore = (w.authorships?.length || 0) > 2;
       const cleanId = w.id?.replace('https://openalex.org/', '') || '';
       const doi = w.doi ? w.doi.replace(/^https?:\/\/doi\.org\//i, '') : null;
-      return `<div class="reference-item" id="oa-ref-${i + 1}" style="cursor:pointer;" onclick="window.location.href='/paper.html?id=${escapeHtml(cleanId)}'">
+      return `<div class="reference-item" id="oa-ref-${i + 1}" style="cursor:pointer;" data-href="/paper.html?id=${encodeURIComponent(cleanId)}">
         <span class="reference-number">[${i + 1}]</span>
         <div>
           <strong style="font-size:.82rem;">${escapeHtml(w.title || 'Untitled')}</strong>
           ${firstAuthors ? `<p class="muted small">${escapeHtml(firstAuthors)}${hasMore ? ' et al.' : ''} · ${w.publication_year || ''}</p>` : ''}
           <div style="display:flex;gap:.4rem;margin-top:.2rem;flex-wrap:wrap;">
-            ${doi ? `<a href="https://doi.org/${encodeURIComponent(doi)}" target="_blank" class="badge badge-ok" onclick="event.stopPropagation()">DOI</a>` : ''}
+            ${doi ? `<a href="https://doi.org/${encodeURIComponent(doi)}" target="_blank" class="badge badge-ok">DOI</a>` : ''}
             ${w.open_access?.is_oa ? '<span class="badge" style="background:#16a34a;color:#fff;font-size:.7rem;">OA</span>' : ''}
           </div>
         </div>
@@ -2146,11 +2146,11 @@ async function loadResearchObjects(paper) {
       const conf = (typeof x.confidence === 'number' && x.confidence < 80)
         ? `<span class="muted" style="font-size:.7rem;">${x.confidence}% match</span> ` : '';
       const doiLink = x.doi
-        ? `<a href="https://doi.org/${escapeHtml(x.doi)}" target="_blank" class="badge badge-ok" style="margin-top:.2rem;font-size:.7rem;" onclick="event.stopPropagation()">DOI</a>`
+        ? `<a href="https://doi.org/${escapeHtml(x.doi)}" target="_blank" class="badge badge-ok" style="margin-top:.2rem;font-size:.7rem;">DOI</a>`
         : '';
       return `<div class="reference-item">
         <div>
-          <strong style="font-size:.82rem;"><a href="${escapeHtml(url)}" target="_blank" onclick="event.stopPropagation()">${escapeHtml(x.title || x.doi || x.url || 'Untitled')}</a></strong>
+          <strong style="font-size:.82rem;"><a href="${escapeHtml(url)}" target="_blank">${escapeHtml(x.title || x.doi || x.url || 'Untitled')}</a></strong>
           <p class="muted small">${conf}${escapeHtml(x.type || 'Record')}${x.provenance ? ' · ' + escapeHtml(x.provenance) : ''}</p>
           ${doiLink}
         </div>
@@ -2238,15 +2238,15 @@ async function extractPDFReferences(pdfUrl) {
       refsDiv.innerHTML = '<p class="muted">No references found.</p>';
     } else {
       refsDiv.innerHTML = extractedReferences.map(ref => `
-        <div class="reference-item" data-ref-number="${ref.number}" onclick="handleReferenceClick(${ref.number})">
+        <div class="reference-item" data-ref-number="${ref.number}" data-action="ref" data-n="${ref.number}">
           <span class="reference-number">[${ref.number}]</span>
           <div>
             <strong>${escapeHtml(ref.title || 'Untitled')}</strong>
             ${ref.authors && ref.authors.length > 0 ? `<p class="muted small">${escapeHtml(ref.authors.slice(0, 3).join(', '))}${ref.authors.length > 3 ? ' et al.' : ''}</p>` : ''}
             <div style="display:flex; gap:0.5rem; margin-top:0.25rem; flex-wrap:wrap;">
               ${ref.year ? `<span class="badge">${escapeHtml(ref.year)}</span>` : ''}
-              ${ref.doi ? `<a href="https://doi.org/${encodeURIComponent(ref.doi)}" target="_blank" class="badge badge-ok" onclick="event.stopPropagation()">DOI</a>` : ''}
-              <button class="badge badge-warn jump-ref-btn" data-ref-number="${ref.number}" onclick="event.stopPropagation()">Find in PDF</button>
+              ${ref.doi ? `<a href="https://doi.org/${encodeURIComponent(ref.doi)}" target="_blank" class="badge badge-ok">DOI</a>` : ''}
+              <button class="badge badge-warn jump-ref-btn" data-ref-number="${ref.number}">Find in PDF</button>
             </div>
           </div>
         </div>
@@ -2270,13 +2270,13 @@ async function extractPDFReferences(pdfUrl) {
         extractedReferences = fallback;
         refsDiv.innerHTML = '<p class="muted" style="font-size:.75rem;margin-bottom:.5rem;">Extracted from text (basic):</p>' +
           fallback.map(ref => `
-            <div class="reference-item" data-ref-number="${ref.number}" onclick="handleReferenceClick(${ref.number})">
+            <div class="reference-item" data-ref-number="${ref.number}" data-action="ref" data-n="${ref.number}">
               <span class="reference-number">[${ref.number}]</span>
               <div>
                 <strong style="font-size:.82rem;">${escapeHtml(ref.title || 'Untitled')}</strong>
                 <div style="display:flex;gap:.4rem;margin-top:.2rem;flex-wrap:wrap;">
                   ${ref.year ? `<span class="badge">${escapeHtml(ref.year)}</span>` : ''}
-                  ${ref.doi ? `<a href="https://doi.org/${encodeURIComponent(ref.doi)}" target="_blank" class="badge badge-ok" onclick="event.stopPropagation()">DOI</a>` : ''}
+                  ${ref.doi ? `<a href="https://doi.org/${encodeURIComponent(ref.doi)}" target="_blank" class="badge badge-ok">DOI</a>` : ''}
                 </div>
               </div>
             </div>`).join('');
@@ -2409,7 +2409,7 @@ function renderFiguresAndTables(data) {
       figuresDiv.innerHTML = '<p class="muted" style="font-size:.8rem;">No figure captions detected.</p>';
     } else {
       figuresDiv.innerHTML = figures.map(f => `
-        <div class="reference-item" style="cursor:pointer;" onclick="jumpToPageWithFlash(${Number(f.page)})">
+        <div class="reference-item" style="cursor:pointer;" data-action="page" data-page="${Number(f.page)}">
           <span class="reference-number">Fig ${escapeHtml(String(f.number))}</span>
           <div>
             <strong style="font-size:.82rem;">${escapeHtml(f.caption || 'No caption')}</strong>
@@ -2425,7 +2425,7 @@ function renderFiguresAndTables(data) {
       tablesDiv.innerHTML = '<p class="muted" style="font-size:.8rem;">No table captions detected.</p>';
     } else {
       tablesDiv.innerHTML = tables.map(t => `
-        <div class="reference-item" style="cursor:pointer;" onclick="jumpToPageWithFlash(${Number(t.page)})">
+        <div class="reference-item" style="cursor:pointer;" data-action="page" data-page="${Number(t.page)}">
           <span class="reference-number">Table ${escapeHtml(String(t.number))}</span>
           <div>
             <strong style="font-size:.82rem;">${escapeHtml(t.caption || 'No caption')}</strong>
@@ -2511,7 +2511,7 @@ function renderPdfLinksSidebar() {
     html += `<p class="muted" style="font-size:.75rem;margin:1rem 0 .4rem;">${internal.length} internal cross-reference${internal.length !== 1 ? 's' : ''}</p>`;
     html += `<div style="display:flex;flex-wrap:wrap;gap:.3rem;">`;
     html += uniqueInternal.map(item =>
-      `<button class="badge" onclick="jumpToInternalLink(${item._idx})" style="cursor:pointer;font-size:.75rem;">p.${item.page}</button>`
+      `<button class="badge" data-action="internal" data-idx="${item._idx}" style="cursor:pointer;font-size:.75rem;">p.${item.page}</button>`
     ).join('');
     html += `</div>`;
   }
@@ -3724,3 +3724,21 @@ function saveRefMatchCache(cache) {
     sessionStorage.setItem('se_ref_match_cache', JSON.stringify(cache));
   } catch (_e) {}
 }
+
+
+// One click listener for the reader's generated lists (no inline onclick:
+// the Content-Security-Policy forbids inline script). A link or button with
+// its own job inside a card (DOI, "Find in PDF") keeps that job.
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (!t || !t.closest) return;
+  const el = t.closest('[data-action], .reference-item[data-href]');
+  if (!el) return;
+  const inner = t.closest('a, button, .jump-ref-btn');
+  if (inner && inner !== el && el.contains(inner)) return;
+  if (el.dataset.href) { window.location.href = el.dataset.href; return; }
+  const act = el.dataset.action;
+  if (act === 'ref') handleReferenceClick(Number(el.dataset.n));
+  else if (act === 'page') jumpToPageWithFlash(Number(el.dataset.page));
+  else if (act === 'internal') jumpToInternalLink(Number(el.dataset.idx));
+});

@@ -60,6 +60,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
 <meta name="apple-mobile-web-app-title" content="ScienceEco"/>
 <link rel="apple-touch-icon" href="/assets/logos_se/logo.png"/>
+  <script src="scripts/img-fallback.js"></script>
 </head>
 <body data-page="profile">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -73,9 +74,9 @@
     </div>
 
     <div class="nav-center">
-      <form class="nav-search" role="search" aria-label="Site search" onsubmit="handleSearch('searchInput'); return false;">
+      <form class="nav-search" role="search" aria-label="Site search" action="search.html" data-search-input="searchInput">
         <label class="visually-hidden" for="searchInput">Search</label>
-        <input id="searchInput" class="input input-pill" type="text" placeholder="Search..." onkeydown="if(event.key==='Enter') handleSearch('searchInput')"/>
+        <input id="searchInput" name="q" class="input input-pill" type="text" placeholder="Search..."/>
       </form>
     </div>
 
@@ -107,7 +108,7 @@
         <!-- Identity column -->
         <div class="identity">
           <div class="id-header">
-            <img id="profilePhoto" class="profile-photo" src="assets/logos_se/logo.png" alt="Profile photo" onerror="this.style.display='none'" />
+            <img id="profilePhoto" class="profile-photo" src="assets/logos_se/logo.png" alt="Profile photo" data-fallback="hide" />
             <div>
               <h1 id="profileName">Loading...</h1>
               <p id="profileAffiliation" class="affiliation">Affiliation loading...</p>

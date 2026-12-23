@@ -26,9 +26,9 @@
     </div>
 
     <div class="nav-center">
-      <form class="nav-search" role="search" aria-label="Site search" onsubmit="handleSearch('searchInput'); return false;">
+      <form class="nav-search" role="search" aria-label="Site search" action="search.html" data-search-input="searchInput">
         <label class="visually-hidden" for="searchInput">Search</label>
-        <input id="searchInput" class="input input-pill" type="text" placeholder="Search..." onkeydown="if(event.key==='Enter') handleSearch('searchInput')"/>
+        <input id="searchInput" name="q" class="input input-pill" type="text" placeholder="Search..."/>
       </form>
     </div>
 
@@ -177,7 +177,7 @@
   <script src="scripts/cite.js" defer></script>
 <script src="scripts/components.js" defer></script>
   <script src="scripts/session.js" defer></script>
-  <script src="scripts/topic.js?v=6.8" defer></script>
-  <script>document.getElementById('year').textContent = new Date().getFullYear();</script>
+  <script src="scripts/topic.js?v=6.9" defer></script>
+  <script src="scripts/pages/topic-year.js"></script>
 </body>
 </html>

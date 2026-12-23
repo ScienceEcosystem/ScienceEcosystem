@@ -168,7 +168,11 @@ app.use((req, res, next) => {
   if (NODE_ENV === "production") res.setHeader("Strict-Transport-Security", "max-age=15552000");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-  // CSP: lock down to known origins; 'unsafe-inline' needed for current inline scripts
+  // CSP: lock down to known origins. No 'unsafe-inline' for scripts (since
+  // 2026-12-23): pages carry no inline <script> or on*="" handlers, so text
+  // that slips into a page unescaped can't run. Keep it that way — put code
+  // in scripts/*.js and use addEventListener / data-* attributes.
+  // No *.github.io or whole-CDN script sources: anyone can publish there.
   res.setHeader("Content-Security-Policy", [
     "default-src 'self'",
     // 'wasm-unsafe-eval' lets the OCR engine (Tesseract.js, /ocr/) compile
@@ -176,12 +180,15 @@ app.use((req, res, next) => {
     // api.altmetric.com: the Altmetric badge fetches its scores as JSONP (a
     // <script> tag), so it needs script-src, not only connect-src — without
     // it every badge stayed a grey "?".
-    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://d1bxh8uas1mnw7.cloudfront.net https://embed.altmetric.com https://api.altmetric.com https://*.github.io https://cdn.jsdelivr.net",
+    // cdn.jsdelivr.net only for the pinned 3Dmol build (topic pages' 3D model).
+    "script-src 'self' 'wasm-unsafe-eval' https://d1bxh8uas1mnw7.cloudfront.net https://embed.altmetric.com https://api.altmetric.com https://cdn.jsdelivr.net/npm/3dmol@2.4.2/",
     "style-src 'self' 'unsafe-inline' https://*.github.io https://fonts.googleapis.com https://embed.altmetric.com",
     "font-src 'self' https://fonts.gstatic.com https://*.github.io data:",
     "img-src 'self' data: blob: https:",
     "connect-src 'self' https://api.openalex.org https://api.semanticscholar.org https://api.crossref.org https://pub.orcid.org https://api.orcid.org https://core.ac.uk https://unpaywall.org https://api.unpaywall.org https://zenodo.org https://api.altmetric.com https://d1bxh8uas1mnw7.cloudfront.net https://www.ebi.ac.uk https://*.wikipedia.org https://api.inaturalist.org https://www.inaturalist.org https://api.gbif.org https://*.r2.cloudflarestorage.com https://raw.githubusercontent.com https://*.github.io https://api.github.com",
     "media-src https://upload.wikimedia.org https://xeno-canto.org",
+    // Living papers load from their own https://<owner>.github.io address in
+    // a sandboxed frame (scripts/living-paper.js), never copied into our page.
     // 'self' alone blocked navigating to a living-paper's own Notebooks/
     // Other-Formats links (Analysis Notebook, Supplementary Information,
     // etc.) — the manuscript iframe starts as srcdoc (exempt from this
@@ -192,7 +199,9 @@ app.use((req, res, next) => {
     // analysis workbook".
     "frame-src 'self' https://*.github.io",
     "object-src 'none'",
-    "base-uri 'self' https://*.github.io"
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'self'"
   ].join("; "));
   next();
 });

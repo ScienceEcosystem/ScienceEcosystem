@@ -2567,3 +2567,8 @@ details.fold-section[open] { padding-bottom: .5rem; }
 /* About: the STEM-in-the-name line under the lead */
 .hero .name-note { margin-top: .6rem; font-size: 1rem; color: #475569; }
 .hero .name-note strong { color: #2e7f9f; letter-spacing: .04em; }
+
+/* PDF reader outline links (was an inline onmouseenter handler) */
+.pdf-outline-link:hover { background: #e8f0f7; }
+/* Library folder picker rows (was an inline onmouseenter handler) */
+.folder-pick-row:hover { background: #f8fafc; }

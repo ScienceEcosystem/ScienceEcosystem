@@ -47,7 +47,7 @@
   <img src="/assets/logos_se/logo.png" alt="ScienceEcosystem" class="logo"/>
   <h1>You're offline</h1>
   <p>No internet connection detected. Some pages you've visited recently are still available below.</p>
-  <a href="/" class="btn" onclick="location.reload(); return false;">Try again</a>
+  <a href="/" class="btn" id="retryBtn">Try again</a>
 
   <div class="cached-pages">
     <h2>Available offline</h2>
@@ -59,18 +59,6 @@
 
   <p class="status" id="status">Checking connection…</p>
 
-  <script>
-    // Check if back online and auto-reload
-    window.addEventListener("online", () => {
-      document.getElementById("status").textContent = "Connection restored — reloading…";
-      setTimeout(() => location.reload(), 800);
-    });
-    window.addEventListener("offline", () => {
-      document.getElementById("status").textContent = "Still offline.";
-    });
-    document.getElementById("status").textContent = navigator.onLine
-      ? "Connection available — try reloading."
-      : "No connection detected.";
-  </script>
+  <script src="scripts/pages/offline.js"></script>
 </body>
 </html>

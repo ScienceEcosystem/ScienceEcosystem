@@ -4,7 +4,7 @@
 //   - API calls to OpenAlex etc  → Network First (fresh data)
 //   - Everything else             → Network First with cache fallback
 
-const CACHE_VERSION = "se-v50";
+const CACHE_VERSION = "se-v51";
 const STATIC_CACHE = CACHE_VERSION + "-static";
 const DATA_CACHE = CACHE_VERSION + "-data";
 
@@ -36,6 +36,10 @@ const STATIC_ASSETS = [
   "/assets/logos_se/logo.png",
   "/assets/logos_se/logo_name.png",
   "/offline.html",
+  "/scripts/pages/offline.js",
+  "/scripts/pages/user-profile.js",
+  "/scripts/pages/research-tools-filters.js",
+  "/scripts/img-fallback.js",
 ];
 
 // ── Install: pre-cache static shell ──────────────────────────────────────────

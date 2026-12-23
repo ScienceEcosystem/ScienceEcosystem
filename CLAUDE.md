@@ -10,6 +10,57 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] No inline scripts: strict Content-Security-Policy (2026-12-23) —
+      user: "do the full inline script job, correctly, and test it". The
+      last open item of the security review. Before, script-src allowed
+      'unsafe-inline' (any HTML slipping in unescaped could run code as our
+      site, with the visitor's login), plus all of *.github.io and all of
+      cdn.jsdelivr.net (anyone can publish files there).
+      NOW script-src 'self' 'wasm-unsafe-eval' + Altmetric (cloudfront,
+      embed, api) + only https://cdn.jsdelivr.net/npm/3dmol@2.4.2/;
+      base-uri 'self'; new form-action 'self', frame-ancestors 'self'.
+      style-src keeps 'unsafe-inline' (inline style="" everywhere; styles
+      can't run code). RULE FROM NOW ON: no <script> blocks with code, no
+      on*="" attributes, no javascript: links — in .html files AND in HTML
+      built by JS. Use scripts/*.js + addEventListener, data-* attributes
+      + one delegated listener (data-action / data-href patterns).
+      What moved: inline blocks → scripts/pages/{offline,reset-sw,settings,
+      topic-year,research-tools-filters,admin,settings-profile,user-
+      profile}.js, loaded at the same spot (same run order). Header search
+      on all 28 pages: form action="search.html" data-search-input, bound
+      by search.js bindSearchForms(). img onerror → data-fallback="hide" |
+      "letter" handled by NEW scripts/img-fallback.js (capture-phase error
+      listener, in <head>); build-research-tools.js writes data-fallback.
+      JS-built handlers converted in search.js (sidebar cards data-href,
+      Enter/Space too; filter/order selects), pdf-reader.js (16: refs,
+      pages, internal links, OA cards — one delegated listener),
+      library-page.js (folder picker hover → .folder-pick-row CSS),
+      settings-profile chips (DOM-built, escaped). index install button,
+      admin "← Site", offline retry → listeners/links.
+      LIVING PAPERS (also a real hole): the manuscript from ?repo= (any
+      GitHub Pages site) was copied into our page via srcdoc — its scripts
+      ran AS scienceecosystem.org with the visitor's login. Now the frame
+      loads https://<owner>.github.io/<repo>/ itself (cross-origin,
+      sandbox="allow-scripts allow-same-origin allow-popups…", no-referrer);
+      we read the HTML with DOMParser only for the outline/claim labels.
+      Claim cards no longer injected into the manuscript → new Evidence tab
+      in the sidebar (per result: code/data card + "Show in manuscript ↓",
+      which moves the frame to #label). ?repo= validated, links https only.
+      topic.js strips Wikipedia's <base href> before parsing (refused by
+      base-uri, was noise in the console). service worker se-v51 (+ moved
+      scripts precached for the offline page), topic.js v6.9.
+      TESTED: Playwright harness (strict policy, 37 pages incl. logged-in
+      ones with a disposable dev-branch user): 0 CSP violations, 0 script
+      errors; header search on every page, search filters + sidebar card,
+      paper page (307 cards, Altmetric, Cite), topic 3D model, tool finder
+      filter + letter favicons, PDF reader tabs/refs/citation popup, living
+      paper frame + Evidence + jump, library (Info, + Collection picker
+      files the item, Cite panel, Screening), settings chips add/remove,
+      admin dashboard, offline retry, reset-sw. GUARD: security-check.mjs
+      now also fails when script-src has 'unsafe-inline'/wildcards/github.io
+      /whole jsdelivr, and when 12 served pages contain inline scripts,
+      on*= handlers or javascript: links (verified it flags the old pages).
+
 - [x] BibTeX keys = surname + year only (2026-12-23) — user found the
       title word annoying (Hill2017global → Hill2017). scripts/cite.js
       bibKeyBase(); same key everywhere (Cite panel copy, .bib download,
@@ -76,15 +127,14 @@ BUGS / QUICK FIXES
       ADMIN_ORCID, API tokens stored hashed, SQL parameterised, generic
       error replies, no secrets ever committed (repo is public).
       GUARD: scripts/security-check.mjs (npm run security-check [url]) —
-      54 checks: private API answers never from cache + "private, no-store"
+      54 checks (69 after the CSP entry): private API answers never from cache + "private, no-store"
       (asked with a cookie), pages not cached, project files 404, proxy
       refuses private IPs and web pages, admin routes closed, headers.
       Runs daily on GitHub (.github/workflows/security-check.yml; a failed
       run emails the repo owner) — and run it after every deploy.
-      NOT DONE (bigger jobs): CSP still has script-src 'unsafe-inline'
-      (inline handlers on ~30 pages) — removing it would make any missed
-      escape harmless; only the user-facing innerHTML spots above were
-      reviewed, not all 423.
+      NOT DONE (bigger jobs): [DONE same day: script-src 'unsafe-inline'
+      removed, see the strict-CSP entry] only the user-facing innerHTML
+      spots above were reviewed, not all 423.
 
 - [x] PRIVACY LEAK via the Cloudflare cache (found 2026-12-23) — user:
       attaching two PDFs said "PDF attached" but nothing showed and they

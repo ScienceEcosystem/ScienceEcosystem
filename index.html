@@ -59,9 +59,9 @@ FILE: index.html
         Open tools, built on public data, free to use.
       </p>
 
-      <form class="search-wrap" role="search" aria-label="Site search" onsubmit="handleSearch('searchInput'); return false;">
+      <form class="search-wrap" role="search" aria-label="Site search" action="search.html" data-search-input="searchInput">
         <label class="visually-hidden" for="searchInput">Search</label>
-        <input id="searchInput" class="input" type="text" placeholder="Search papers, researchers, datasets..." onkeydown="if(event.key==='Enter') handleSearch('searchInput')" />
+        <input id="searchInput" name="q" class="input" type="text" placeholder="Search papers, researchers, datasets..." />
         <button class="btn btn-primary" type="submit">Search</button>
       </form>
 
@@ -131,7 +131,7 @@ FILE: index.html
           </a>
         </div>
 
-        <button id="installAppBtn" class="footer-install-btn" type="button" onclick="installPWA()">Install App</button>
+        <button id="installAppBtn" class="footer-install-btn" type="button">Install App</button>
       </div>
 
       <p class="footer-tagline">Open science, reimagined, for researchers, by researchers.</p>

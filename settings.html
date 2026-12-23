@@ -27,9 +27,9 @@
         </a>
       </div>
       <div class="nav-center">
-        <form class="nav-search" role="search" aria-label="Site search" onsubmit="handleSearch('searchInput'); return false;">
+        <form class="nav-search" role="search" aria-label="Site search" action="search.html" data-search-input="searchInput">
           <label class="visually-hidden" for="searchInput">Search</label>
-          <input id="searchInput" class="input input-pill" type="text" placeholder="Search..." onkeydown="if(event.key==='Enter') handleSearch('searchInput')"/>
+          <input id="searchInput" name="q" class="input input-pill" type="text" placeholder="Search..."/>
         </form>
       </div>
       <div class="nav-right">
@@ -106,21 +106,6 @@
   <script src="scripts/search.js" defer></script>
   <script src="scripts/session.js" defer></script>
   <script src="scripts/year.js" defer></script>
-  <script>
-    fetch("/api/me", { credentials:"include" })
-      .then(function(r){ return r.ok ? r.json() : null; })
-      .then(function(user){
-        if (!user) window.location.href = "index.html";
-      })
-      .catch(function(){ window.location.href = "index.html"; });
-
-    document.addEventListener("DOMContentLoaded", function(){
-      var btn = document.getElementById("logoutBtnMain");
-      if (btn) btn.addEventListener("click", function(){
-        fetch("/auth/logout", { method:"POST", credentials:"include" })
-          .finally(function(){ window.location.href = "index.html"; });
-      });
-    });
-  </script>
+  <script src="scripts/pages/settings.js"></script>
 </body>
 </html>

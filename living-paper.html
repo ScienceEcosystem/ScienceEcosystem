@@ -13,7 +13,7 @@
     .pdf-container { display: flex; flex: 1; min-height: 0; }
 
     .pdf-sidebar {
-      width: 300px;
+      width: 340px;
       background: #f8f9fa;
       border-right: 1px solid #dee2e6;
       overflow-y: auto;
@@ -61,6 +61,14 @@
     }
     .outline-item:hover { color: #0284c7; }
     .outline-item.h2 { padding-left: .9rem; font-size: .8rem; color: #64748b; }
+    .lp-link { display: block; color: inherit; text-decoration: none; }
+    .lp-ev-entry { margin-bottom: .6rem; background: #fff; border-radius: 8px; border: 1px solid #fde68a; padding: .5rem .6rem; }
+    .lp-ev-item { display: block; width: 100%; text-align: left; background: none; border: none; padding: 0; cursor: pointer; font: inherit; color: #334155; }
+    .lp-ev-item code { font-size: .78rem; color: #92400e; font-weight: 600; }
+    .lp-ev-dot { color: #d97706; }
+    .lp-ev-cap { display: block; font-size: .78rem; color: #475569; margin-top: .2rem; line-height: 1.35; }
+    .lp-ev-jump { margin-top: .35rem; background: none; border: none; padding: 0; color: #0284c7; font-size: .75rem; cursor: pointer; }
+    .lp-ev-card pre { white-space: pre; }
   </style>
   <link rel="manifest" href="/manifest.json"/>
   <meta name="theme-color" content="#0f172a"/>
@@ -75,9 +83,9 @@
         </a>
       </div>
       <div class="nav-center">
-        <form class="nav-search" role="search" aria-label="Site search" onsubmit="handleSearch('searchInput'); return false;">
+        <form class="nav-search" role="search" aria-label="Site search" action="search.html" data-search-input="searchInput">
           <label class="visually-hidden" for="searchInput">Search</label>
-          <input id="searchInput" class="input input-pill" type="text" placeholder="Search..." onkeydown="if(event.key==='Enter') handleSearch('searchInput')"/>
+          <input id="searchInput" name="q" class="input input-pill" type="text" placeholder="Search..."/>
         </form>
       </div>
       <div class="nav-right">
@@ -97,6 +105,7 @@
     <aside class="pdf-sidebar">
       <div class="pdf-sidebar-tabs" style="display:flex;border-bottom:1px solid #e5e7eb;margin-bottom:.75rem;gap:0;">
         <button class="pdf-tab-btn active" data-tab="info" style="flex:1;padding:.4rem .2rem;font-size:.8rem;background:none;border:none;border-bottom:2px solid #0284c7;cursor:pointer;font-weight:600;">Info</button>
+        <button class="pdf-tab-btn" data-tab="evidence" style="flex:1;padding:.4rem .2rem;font-size:.8rem;background:none;border:none;border-bottom:2px solid transparent;cursor:pointer;">Evidence</button>
         <button class="pdf-tab-btn" data-tab="contents" style="flex:1;padding:.4rem .2rem;font-size:.8rem;background:none;border:none;border-bottom:2px solid transparent;cursor:pointer;">Contents</button>
         <button class="pdf-tab-btn" data-tab="refs" style="flex:1;padding:.4rem .2rem;font-size:.8rem;background:none;border:none;border-bottom:2px solid transparent;cursor:pointer;">Refs</button>
         <button class="pdf-tab-btn" data-tab="links" style="flex:1;padding:.4rem .2rem;font-size:.8rem;background:none;border:none;border-bottom:2px solid transparent;cursor:pointer;">Links</button>
@@ -112,6 +121,10 @@
         <div id="lpResearchObjects"><div class="loading-spinner">Loading…</div></div>
       </div>
 
+      <div id="tabEvidence" class="pdf-tab-panel" style="display:none;">
+        <p class="muted" style="font-size:.8rem;margin:0 0 .6rem;">Each result in the manuscript with the code and data behind it. Click one to see its code and jump to it.</p>
+        <div id="lpEvidence"><div class="loading-spinner">Reading evidence.json…</div></div>
+      </div>
       <div id="tabContents" class="pdf-tab-panel" style="display:none;">
         <div id="lpOutline"><p class="muted" style="font-size:.85rem;">Loading outline…</p></div>
       </div>
@@ -136,10 +149,10 @@
           <span class="loading-spinner" style="padding:0;">Checking evidence…</span>
         </div>
         <div style="flex:1;"></div>
-        <span class="muted" style="font-size:.78rem;">Click a highlighted result in the manuscript for its code &amp; data.</span>
+        <span class="muted" style="font-size:.78rem;">Code &amp; data per result: <strong>Evidence</strong> tab.</span>
       </div>
       <div class="pdf-main-body" style="flex:1;min-height:0;overflow:hidden;">
-        <iframe id="lpFrame" class="living-frame" title="Living manuscript"></iframe>
+        <iframe id="lpFrame" class="living-frame" title="Living manuscript" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads" referrerpolicy="no-referrer"></iframe>
       </div>
     </main>
   </div>
