@@ -255,7 +255,6 @@
     "interview": "GEN", "legal_case": "CASE", "legislation": "STAT", "bill": "BILL", "hearing": "HEAR",
     "standard": "STAND", "document": "GEN",
   };
-  var STOPWORDS = /^(a|an|the|on|of|in|for|and|to|at|by|with|from)$/i;
 
   function plainTitle(s) { return String(s || "").replace(/<[^>]+>/g, ""); }
   function ascii(s) {
@@ -266,11 +265,11 @@
   function bibKeyBase(it) {
     var a = (it.author && it.author[0]) || (it.editor && it.editor[0]);
     var fam = a ? nameFamily(a).split(" ").filter(function (w) { return !PARTICLE.test(w); }).join("") : "";
-    var word = plainTitle(it.title).split(/\s+/).map(ascii).filter(function (w) { return w && !STOPWORDS.test(w); })[0] || "";
-    return (ascii(fam) || "anon") + (yearOf(it) || "nd") + word.toLowerCase();
+    // Surname + year only (user's choice, 2026-12-23): Hill2017.
+    return (ascii(fam) || "anon") + (yearOf(it) || "nd");
   }
-  // Same scheme everywhere; collisions in one export become Hill2017global,
-  // Hill2017globalb, Hill2017globalc …
+  // Same scheme everywhere; collisions in one export become Hill2017,
+  // Hill2017b, Hill2017c …
   function bibKeys(items) {
     var seen = {};
     return items.map(function (it) {

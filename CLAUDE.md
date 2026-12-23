@@ -10,6 +10,12 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] BibTeX keys = surname + year only (2026-12-23) — user found the
+      title word annoying (Hill2017global → Hill2017). scripts/cite.js
+      bibKeyBase(); same key everywhere (Cite panel copy, .bib download,
+      library/profile export). Two items with the same surname + year in
+      one export: Hill2017, Hill2017b, Hill2017c. se-v50.
+
 - [x] Reproducibility said "no data" while the data sat in the journal's
       supplementary files (2026-12-23) — user, W3112860093 (Frontiers in
       Environmental Science 2020, noble crayfish eDNA): statement says
