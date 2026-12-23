@@ -32,7 +32,7 @@ BUGS / QUICK FIXES
       PLOS 10.1371/journal.pone.0185809: 2 csv → Dataset, pdf/tiff Other.
       paper.js rv=4 (v8.6), se-v49.
       Also answered: SESSION_SECRET is the server's cookie-signing key,
-      not a login — still OPEN (user to decide; signs everyone out once).
+      not a login — replaced the same day at the user's request.
 
 - [x] Security review after the cache leak (2026-12-23) — user: check the
       site for further leaks / weak points. FOUND AND FIXED:
