@@ -10,6 +10,30 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Reproducibility said "no data" while the data sat in the journal's
+      supplementary files (2026-12-23) — user, W3112860093 (Frontiers in
+      Environmental Science 2020, noble crayfish eDNA): statement says
+      "datasets … in the Supplementary Material as dataset 1–3". Crossref
+      lists them as has-part components (10.3389/fenvs.2020.612253.s001–
+      s004), but the resolver labelled each "Other" with the DOI as title,
+      the link was doi.org/https://doi.org/… (relation ids are full URLs),
+      and the score skips "Other" supplementary items. NOW
+      (server/artifacts-resolver.js fetchCrossrefRelations): relation ids
+      normalised; each has-component/has-part (max 12) looked up via
+      crossrefFetch → file name ("Data_Sheet_1.xlsx"); no name (PLOS) →
+      HEAD redirects followed to the file (pone…s005.csv) → "Supplementary
+      file 5 (csv)"; data extensions (xlsx/csv/tsv/zip/json/rds/sav/nc/
+      fasta…) or "dataset/data sheet/raw data" names → type Dataset,
+      repository "Supplementary material (journal)". PLOS figure/table
+      components (.g001/.t001) dropped; has-review → "Faculty Opinions
+      recommendation". Score: "Data available ✓ — 3 data files in the
+      journal's supplementary material" (or "N deposited + M
+      supplementary"). This paper: 3 xlsx → Dataset, Table_1.DOCX → Other.
+      PLOS 10.1371/journal.pone.0185809: 2 csv → Dataset, pdf/tiff Other.
+      paper.js rv=4 (v8.6), se-v49.
+      Also answered: SESSION_SECRET is the server's cookie-signing key,
+      not a login — still OPEN (user to decide; signs everyone out once).
+
 - [x] Security review after the cache leak (2026-12-23) — user: check the
       site for further leaks / weak points. FOUND AND FIXED:
       1) Whole project folder was public: express.static(staticRoot) served

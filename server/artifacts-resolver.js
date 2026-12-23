@@ -1,5 +1,6 @@
 // server/artifacts-resolver.js
 import fetch from "node-fetch";
+import { crossrefFetch } from "./crossref.js";
 
 const REPO_PREFIXES = {
   "10.5281": { name: "Zenodo", url: "https://zenodo.org/record/", type: "auto" },
@@ -183,20 +184,55 @@ async function fetchZenodoByDOI(doi) {
   return [];
 }
 
+// Supplementary files a publisher registers as Crossref "components" of the
+// paper (Frontiers, PLOS, …: <paper DOI>.s001 …). Their own record names the
+// file ("Data_Sheet_1.xlsx", "S1 Dataset"), so data files can be told apart
+// from figures and documents.
+const DATA_FILE_RE = /\.(xlsx?|csv|tsv|ods|txt|zip|gz|tar|7z|rar|json|xml|rdata|rda|rds|sav|dta|sas7bdat|nc|h5|hdf5|mat|fasta|fa|fastq|fq|vcf|gb|gpx|kml|shp|geojson|sqlite|db)$/i;
+const DATA_TITLE_RE = /\b(data ?sets?|data ?sheets?|raw data|source data|s\d+ data)\b/i;
+async function describeComponent(compDoi) {
+  try {
+    const r = await crossrefFetch(`https://api.crossref.org/works/${encodeURIComponent(compDoi)}`, { timeoutMs: 6000 });
+    if (!r.ok) return null;
+    const m = (await r.json())?.message || {};
+    let name = String((m.title || [])[0] || "").trim();
+    const link = String(m.resource?.primary?.URL || "");
+    let file = link.split(/[?#]/)[0];
+    // No file name in the record (PLOS): the publisher's redirect names the file.
+    if (!name && /^https:\/\//i.test(link) && !DATA_FILE_RE.test(file)) {
+      let at = link;
+      for (let hop = 0; hop < 4; hop++) {
+        const h = await fetch(at, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(5000) }).catch(() => null);
+        const loc = h?.headers?.get("location") || "";
+        if (!loc) break;
+        at = new URL(loc, at).href;
+        if (/\.[a-z0-9]{2,8}$/i.test(new URL(at).pathname)) { file = new URL(at).pathname; break; }
+      }
+    }
+    if (!name) {
+      const base = decodeURIComponent(file.split("/").pop() || "");
+      if (/\.[a-z0-9]{2,8}$/i.test(base)) name = "Supplementary file " + (base.match(/\.s0*(\d+)\./i)?.[1] || "") + " (" + base.split(".").pop().toLowerCase() + ")";
+    }
+    const isData = DATA_FILE_RE.test(name) || DATA_FILE_RE.test(file) || DATA_TITLE_RE.test(name);
+    return { name: name.replace(/ \(/, " (").replace(/file  \(/, "file ("), isData };
+  } catch { return null; }
+}
+
 async function fetchCrossrefRelations(doi) {
   if (!doi) return [];
   const data = await safeFetch(`https://api.crossref.org/works/${encodeURIComponent(doi)}?mailto=info@scienceecosystem.org`);
   const rel = data?.message?.relation || {};
   const out = [];
+  const components = [];
   for (const [k, arr] of Object.entries(rel)) {
     if (!Array.isArray(arr)) continue;
     for (const r of arr) {
-      const rid = r.DOI || r.id || "";
-      const url = r.url || (rid ? `https://doi.org/${rid}` : "");
+      const rid = normDOI(r.DOI || r.id || "");
+      const url = rid ? `https://doi.org/${rid}` : (r.url || "");
       if (!url && !rid) continue;
-      const prefix = doiPrefix(normDOI(rid));
+      const prefix = doiPrefix(rid);
       const fromRepo = !!REPO_PREFIXES[prefix];
-      out.push({
+      const item = {
         source: "Crossref",
         type: classifyType(k),
         title: rid || k || "Related item",
@@ -204,9 +240,30 @@ async function fetchCrossrefRelations(doi) {
         url,
         repository: REPO_PREFIXES[prefix]?.name || "",
         confidence: fromRepo ? 85 : 60
-      });
+      };
+      if (/^has-review$/i.test(k)) {
+        item.title = prefix === "10.3410" ? "Faculty Opinions recommendation" : "Published review of this paper";
+        if (prefix === "10.3410") item.repository = "Faculty Opinions";
+      }
+      if (/^has-(component|part)$/i.test(k) && rid) {
+        const sn = rid.match(/\.s0*(\d+)$/i);
+        if (sn) { item.title = "Supplementary file " + sn[1]; item.repository = "Supplementary material (journal)"; }
+        // The article's own figures and tables (PLOS .g001 / .t001) aren't research objects.
+        if (/\.[gt]\d{3}$/i.test(rid)) continue;
+        components.push(item);
+      }
+      out.push(item);
     }
   }
+  // Name each supplementary file; data files count as datasets.
+  const described = await Promise.all(components.slice(0, 12).map(c => describeComponent(c.doi)));
+  components.slice(0, 12).forEach((c, i) => {
+    const d = described[i];
+    if (!d) return;
+    if (d.name) c.title = d.name;
+    c.repository = "Supplementary material (journal)";
+    if (d.isData) { c.type = "Dataset"; c.confidence = 75; }
+  });
   return out;
 }
 

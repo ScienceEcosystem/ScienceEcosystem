@@ -537,7 +537,7 @@
         if (openAlexId) qs.push("id="+encodeURIComponent(openAlexId));
         // rv = resolver version: browsers may keep this answer an hour, so a
         // change in how research objects are found must change the URL too.
-        qs.push("rv=3");
+        qs.push("rv=4");
         var back = await fetch("/api/paper/artifacts?" + qs.join("&"));
         if (back.ok) {
           var arr = await back.json();
@@ -1375,7 +1375,13 @@
     else { checks.push({ label:"Open access PDF", status:"no", icon:"X" }); }
 
     var hasData = datasets.length > 0;
-    if (hasData) { score += 30; checks.push({ label:"Data available", status:"yes", icon:"✅ " }); }
+    var suppData = datasets.filter(function(r){ return /supplementary material/i.test(String(r?.repository || "")); });
+    var dataDetail = !hasData ? undefined
+      : suppData.length === datasets.length
+        ? (suppData.length === 1 ? "1 data file" : suppData.length + " data files") + " in the journal's supplementary material"
+        : (datasets.length - suppData.length) + " deposited dataset" + (datasets.length - suppData.length === 1 ? "" : "s")
+          + (suppData.length ? " + " + suppData.length + " supplementary data file" + (suppData.length === 1 ? "" : "s") : "");
+    if (hasData) { score += 30; checks.push({ label:"Data available", status:"yes", icon:"✅ ", detail: dataDetail }); }
     else { checks.push({ label:"Data available", status:"no", icon:"X" }); }
 
     var hasCode2 = codeRepos.length > 0;
