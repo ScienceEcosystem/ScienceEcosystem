@@ -10,6 +10,27 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] PRIVACY LEAK via the Cloudflare cache (found 2026-12-23) — user:
+      attaching two PDFs said "PDF attached" but nothing showed and they
+      wouldn't open. Cause: cache rule 1 (2026-12-20 18:11 UTC) set only
+      browser_ttl and no "cache" value, which makes EVERY response
+      cache-eligible; Cloudflare keeps a 200 with no Cache-Control for
+      2 h. Responses with Set-Cookie bypass, so logged-out checks looked
+      fine. Logged-in answers without Set-Cookie were kept and served to
+      anyone: seen in cache for anonymous requests: /api/me (HIT, age
+      4940 s, a user's orcid/name/affiliation) and /api/library/full
+      (HIT, 807 items). Window: 2026-12-20 18:11 UTC → 2026-12-23. Also
+      why the library list stayed stale after the upload.
+      FIX: purged everything; rule 1 now {"cache": false} for the whole
+      site; rule 2 is the only cacheable set (public API list as before +
+      static files by extension, outside /api/), still only with a public
+      Cache-Control (edge TTL bypass_by_default). Backstop in
+      server/index.js: every /api/, /auth/ and /mcp response not in
+      SHARED_API gets "Cache-Control: private, no-store" unless a route
+      sets its own header later. LESSON: a cache rule must always state
+      "cache"; test caching WITH a cookie header (logged-in shape), not
+      only anonymously. Notifying users = user's call.
+
 - [x] Monthly bandwidth safeguard (2026-12-20): user added a card at
       Render (overage $0.15/GB, no spending cap there), so the app has its
       own cap: server/bandwidth-guard.js. Month total in bandwidth_months

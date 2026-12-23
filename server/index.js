@@ -205,6 +205,17 @@ const SHARED_FILE = /\.(?:js|mjs|css|map|png|jpe?g|gif|svg|webp|avif|ico|woff2?|
 const SHARED_API = /^\/api\/(?:openalex\/|paper\/(?:artifacts|living-evidence)$|journal\/integrity$|integrations\/(?:alphafold\/model|string\/image)$)/;
 const isShared = (req) => (req.method === "GET" || req.method === "HEAD")
   && (SHARED_API.test(req.path) || (SHARED_FILE.test(req.path) && !req.path.startsWith("/api/")));
+// Everything under /api/ and /auth/ is private unless a route says otherwise
+// (the public ones set their own "public" Cache-Control further on). This is
+// the backstop: on 2026-12-23 a Cloudflare rule made every response
+// cacheable, and logged-in /api/me and /api/library/full answers were served
+// to other visitors. With "private, no-store" no shared cache may keep them.
+app.use((req, res, next) => {
+  if (/^\/(api|auth|mcp)(\/|$)/.test(req.path) && !isShared(req)) {
+    res.set("Cache-Control", "private, no-store");
+  }
+  next();
+});
 app.use((req, res, next) => {
   if (!req.cookies?.[CSRF_COOKIE] && !isShared(req)) {
     res.cookie(CSRF_COOKIE, crypto.randomBytes(24).toString("hex"), {
