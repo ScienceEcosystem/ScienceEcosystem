@@ -10,6 +10,42 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Tool finder checked against the awesome lists (2026-12-23) — user:
+      "use these lists and check if we have all on the tool finder". Lists
+      read (README via gh): the 5 we're in / applied to (awesome-PhD ✓,
+      awesome-reproducible-research ✓ merged 2026-12-23, productivity-tools
+      #2, awesome-evidence-synthesis #9, awesome-scholarly-data-analysis #48
+      still open, no comments) + the June sources (awesome-open-science,
+      awesome_science, TnTo/awesome-research). ~1,050 entries; most are
+      not tools (papers, courses, podcasts, comics, conferences, NLP
+      research datasets) or single-purpose R packages. ADDED 89 (395 → 484)
+      with every link opened: search (BASE, CORE, The Lens, Science.gov,
+      Consensus, OpenAIRE Explore, OATD, Scholia, AMiner), HAL/ChemRxiv/
+      RePEc, JabRef, Paperpile, Typst, Writefull, LanguageTool, DeepL,
+      Academic Phrasebank, Tenzing, journal choice (Think. Check. Submit.,
+      Open Policy Finder = Sherpa Romeo's new name, JANE, SciRev, ROAD),
+      OJS/PubPub/ReScience, 15 systematic-review tools (Abstrackr, Colandr,
+      SyRF, RobotReviewer, robvis, litsearchr, CitationChaser, ASySD, SR
+      Accelerator, PRISMA app, CINeMA, MetaInsight, EviAtlas, HAWC), metafor,
+      statcheck, NEW category "Bibliometrics & science mapping" (VOSviewer,
+      CiteSpace, CitNetExplorer, bibliometrix, Publish or Perish, OpenAPC,
+      CorTexT; Similar Papers Map listed there too), design (Bioicons, Color
+      Oracle, Crameri colour maps, Scientific Inkscape), Notion/Trello/Miro,
+      licences (Creative Commons, Choose a License), FAIRsharing, Turing Way,
+      CODECHECK, DVC, DataLad, Neurosynth/NeuroQuery/3D Slicer/MeSH/BioPortal,
+      OBO Foundry, CiteAb, Mathematics Genealogy, Academic Family Tree,
+      Retraction Watch DB, FORRT replications, SciScore, metaDigitise,
+      CERMINE, Posit cheatsheets. "On ScienceEcosystem" notes on CORE,
+      statcheck, PRISMA app, Retraction Watch, Abstrackr, Colandr, Citation
+      Gecko. LEFT OUT: piracy (Sci-Hub, LibGen, Z-Library, Nexus), dead or
+      unreachable (CiteSeerX → archive.org, Meta-DiSc SSL error, B2FIND
+      timeout, Papers with Code shut down), Publons (now Web of Science).
+      Think. Check. Submit. answers curl (HTTP/1.1 and 2) but headless
+      Chromium gets ERR_HTTP2_PROTOCOL_ERROR — check in a real browser.
+      Neurosynth shows its own "temporarily down" page (kept). roadmap.html
+      "about 400" → "nearly 500". Also answered: no GBIF key needed — reads
+      are keyless; an account only matters for occurrence downloads.
+
 - [x] No inline scripts: strict Content-Security-Policy (2026-12-23) —
       user: "do the full inline script job, correctly, and test it". The
       last open item of the security review. Before, script-src allowed

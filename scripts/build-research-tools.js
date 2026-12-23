@@ -94,7 +94,7 @@ const BUILT_IN = [
     alsoIn: ['Citation helper', 'Reference management'], search: 'cite citation formatter apa mla chicago harvard vancouver csl bibtex ris' },
   { name: 'Similar Papers Map', href: 'paper.html?id=W3103727569', where: 'every paper',
     desc: 'A citation-network map of related papers on every paper page — references, citing papers and their links, to explore a field from one paper.',
-    alsoIn: ['Literature review tool'], search: 'similar papers map citation network graph connected papers literature map related' },
+    alsoIn: ['Literature review tool', 'Bibliometrics & science mapping'], search: 'similar papers map citation network graph connected papers literature map related' },
   { name: 'Paper search', href: 'search.html',
     desc: 'Search 300M+ works (OpenAlex) by keyword, author or DOI — or paste a full reference to go straight to the paper.',
     alsoIn: ['Search engine'], search: 'search papers openalex doi citation author scholarly search engine' },
@@ -149,6 +149,13 @@ const ON_SITE = {
   'ORCID': ['sign-in and profile import', null],
   'Zotero': ['library: two-way sync; Cite panel: any Zotero style', null],
   'Connected Papers': ['similar idea built in: the Similar Papers Map on every paper page', null],
+  'CORE': ['paper pages: open-access PDF links', null],
+  'statcheck': ['same check built in: Statistics check page and PDF reader → Σ Check statistics', 'stats-check.html'],
+  'PRISMA 2020 flow diagram app': ['built in: Library → Screen → PRISMA 2020 tab', null],
+  'Retraction Watch Database': ['paper pages and Reference checker flag retracted papers', 'reference-checker.html'],
+  'Abstrackr': ['similar idea built in: Library → Screen (include/exclude, reasons, PRISMA)', null],
+  'Colandr': ['similar idea built in: Library → Screen (include/exclude, reasons, PRISMA)', null],
+  'Citation Gecko': ['similar idea built in: the Similar Papers Map on every paper page', null],
 };
 
 function renderTool(t, cat) {
