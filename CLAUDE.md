@@ -10,6 +10,52 @@ https://fd.nl/tech-en-innovatie/1614726/wetenschappers-komen-in-opstand-tegen-co
 BUGS / QUICK FIXES
 =======================================================
 
+- [x] Security review after the cache leak (2026-12-23) — user: check the
+      site for further leaks / weak points. FOUND AND FIXED:
+      1) Whole project folder was public: express.static(staticRoot) served
+      /server/*.js, /CLAUDE.md, /package.json, /node_modules/… (dotfiles
+      like .env were not served). Now an allowlist (PUBLIC_STATIC in
+      server/index.js): pages, assets/, scripts/, pdfjs/, style.css,
+      manifest.json, service-worker.js, robots.txt, sitemap.xml. A new
+      public folder must be added there.
+      2) /api/pdf/proxy passed ANY content through with the upstream
+      Content-Type → an HTML page via the proxy ran script as our origin
+      (CSP allows inline scripts) with the visitor's login. Now: first KB
+      must contain %PDF-, else 415; always application/pdf +
+      "Content-Security-Policy: sandbox" + nosniff.
+      3) Server-side fetches of visitor URLs could reach private addresses
+      (proxy blocked only "localhost"; /api/pdf/extract built URLs from the
+      Host header; Cite style URLs unchecked). NEW server/safe-fetch.js
+      (moved from index.js: isPrivateAddress/safeLookup/safe agents +
+      publicUrl + safeFetch with every redirect hop checked) used by the
+      proxy, extract (a same-site /api/pdf/proxy?url= is unwrapped) and
+      cite.js style fetch; add-web already used it.
+      4) /api/journal/integrity/clear-cache was open to anyone → admin only.
+      5) Links put into HTML unescaped: library Info chips (DOI/OpenAlex/
+      page URL — shared-folder items), paper cards (OA PDF/DOI/OpenAlex
+      hrefs), paper page OSF/DataCite/code links → safeHref() (http(s)
+      only, escaped). ORCID researcher-urls: only http(s) stored.
+      6) npm audit: 15 known flaws (2 critical) → npm audit fix, 0 left.
+      7) HSTS (180 days) added; X-Powered-By off; warning when
+      SESSION_SECRET < 32 chars (Render's was 9 → replaced with a random
+      64-char value 2026-12-23; everyone signed out once).
+      CHECKED, FINE: sessions (random 48-hex id in DB, httpOnly, Secure,
+      SameSite=Lax), CSRF double-submit, every library/collection/project/
+      material/attachment/PDF query scoped to the session's orcid or the
+      collection role, invites random + 30-day expiry, admin routes behind
+      ADMIN_ORCID, API tokens stored hashed, SQL parameterised, generic
+      error replies, no secrets ever committed (repo is public).
+      GUARD: scripts/security-check.mjs (npm run security-check [url]) —
+      54 checks: private API answers never from cache + "private, no-store"
+      (asked with a cookie), pages not cached, project files 404, proxy
+      refuses private IPs and web pages, admin routes closed, headers.
+      Runs daily on GitHub (.github/workflows/security-check.yml; a failed
+      run emails the repo owner) — and run it after every deploy.
+      NOT DONE (bigger jobs): CSP still has script-src 'unsafe-inline'
+      (inline handlers on ~30 pages) — removing it would make any missed
+      escape harmless; only the user-facing innerHTML spots above were
+      reviewed, not all 423.
+
 - [x] PRIVACY LEAK via the Cloudflare cache (found 2026-12-23) — user:
       attaching two PDFs said "PDF attached" but nothing showed and they
       wouldn't open. Cause: cache rule 1 (2026-12-20 18:11 UTC) set only

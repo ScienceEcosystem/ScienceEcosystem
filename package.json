@@ -5,7 +5,8 @@
   "version": "1.0.0",
   "scripts": {
     "start": "node server/index.js",
-    "sitemap": "node scripts/generate-sitemap.js"
+    "sitemap": "node scripts/generate-sitemap.js",
+    "security-check": "node scripts/security-check.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1050.0",

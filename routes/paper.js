@@ -3,6 +3,7 @@ import fetch from 'node-fetch';
 import { resolveDependentStyle } from '../server/cite.js';
 import { BoundedCache } from '../server/memcache.js';
 import { visitorKind } from '../server/visitor-kind.js';
+import { safeFetch, publicUrl } from '../server/safe-fetch.js';
 
 const router = express.Router();
 const OPENALEX_BASE = "https://api.openalex.org";
@@ -78,8 +79,8 @@ router.get('/api/pdf/proxy', async (req, res) => {
     return res.status(400).json({ error: 'unsupported protocol' });
   }
 
-  const host = target.hostname || '';
-  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') {
+  // Only public addresses (checked again on every redirect hop in safeFetch).
+  if (!publicUrl(target.href)) {
     return res.status(400).json({ error: 'disallowed host' });
   }
 
@@ -118,7 +119,7 @@ router.get('/api/pdf/proxy', async (req, res) => {
 
     const mergedHeaders = Object.assign({}, baseHeaders, (hostHeaders[host] || {}));
 
-    const response = await fetch(target.toString(), {
+    const response = await safeFetch(target.toString(), {
       headers: mergedHeaders,
       redirect: 'follow'
     });
@@ -133,21 +134,45 @@ router.get('/api/pdf/proxy', async (req, res) => {
       response.body.destroy();
       return res.status(413).json({ error: 'PDF too large' });
     }
-    res.setHeader('Content-Type', contentType);
+    // Only real PDFs go back out, always as application/pdf in a sandbox:
+    // anything else (an HTML page, an SVG) served from our own origin could
+    // run scripts as scienceecosystem.org with the visitor's login.
+    const head = [];
+    let headLen = 0;
+    const it = response.body[Symbol.asyncIterator]();
+    while (headLen < 1024) {
+      const { value, done } = await it.next();
+      if (done) break;
+      head.push(value); headLen += value.length;
+    }
+    const first = Buffer.concat(head);
+    if (first.subarray(0, 1024).indexOf('%PDF-') === -1) {
+      response.body.destroy();
+      return res.status(415).json({ error: 'Not a PDF' });
+    }
+    void contentType;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Access-Control-Allow-Origin', '*');
     // node-fetch decompresses gzip/br, so the upstream length only fits an
     // uncompressed body.
     if (contentLength && !response.headers.get('content-encoding')) res.setHeader('Content-Length', contentLength);
 
-    // Stream it through instead of holding the whole file in memory.
-    let sent = 0;
-    response.body.on('data', (chunk) => {
-      sent += chunk.length;
-      if (sent > MAX_PDF_BYTES) { response.body.destroy(); res.destroy(); }
-    });
-    response.body.on('error', () => { if (!res.headersSent) res.status(502).end(); else res.destroy(); });
+    // Stream the rest through instead of holding the whole file in memory.
+    let sent = first.length;
+    res.write(first);
     req.on('close', () => response.body.destroy());
-    response.body.pipe(res);
+    try {
+      for (;;) {
+        const { value, done } = await it.next();
+        if (done) break;
+        sent += value.length;
+        if (sent > MAX_PDF_BYTES) { response.body.destroy(); return res.destroy(); }
+        if (!res.write(value)) await new Promise(r => res.once('drain', r));
+      }
+      res.end();
+    } catch { res.destroy(); }
   } catch (e) {
     console.error('PDF proxy error:', e);
     res.status(500).json({ error: 'Failed to fetch PDF' });
@@ -174,11 +199,16 @@ router.post('/api/pdf/extract', async (req, res) => {
   extractsInFlight++;
 
   try {
-    const absoluteUrl = pdfUrl.startsWith('/')
-      ? `${req.protocol}://${req.get('host')}${pdfUrl}`
-      : pdfUrl;
+    // A same-site path is our own PDF proxy (/api/pdf/proxy?url=…): fetch the
+    // PDF it wraps directly. Never build a URL from the Host header.
+    let absoluteUrl = String(pdfUrl);
+    if (absoluteUrl.startsWith('/')) {
+      const inner = new URL(absoluteUrl, 'https://scienceecosystem.org');
+      absoluteUrl = inner.pathname === '/api/pdf/proxy' ? (inner.searchParams.get('url') || '') : '';
+    }
+    if (!publicUrl(absoluteUrl)) throw new Error('Blocked URL');
 
-    const pdfResponse = await fetch(absoluteUrl, {
+    const pdfResponse = await safeFetch(absoluteUrl, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
         'Accept': 'application/pdf,*/*',

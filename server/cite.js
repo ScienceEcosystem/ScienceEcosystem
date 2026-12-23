@@ -20,6 +20,7 @@ import { fileURLToPath } from "url";
 import CSL from "citeproc";
 import { crossrefFetch } from "./crossref.js";
 import { BoundedCache } from "./memcache.js";
+import { safeFetch } from "./safe-fetch.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CSL_DIR = path.join(__dirname, "../assets/csl");
@@ -77,7 +78,7 @@ async function fetchStyleXml(styleUrl) {
     ? `https://www.zotero.org/styles/${styleUrl.split("zotero.org/styles/")[1].split(/[?#]/)[0]}`
     : styleUrl;
   // No custom Accept header — zotero.org returns 406 for the CSL media type.
-  const r = await fetch(url, {
+  const r = await safeFetch(url, {
     headers: { "User-Agent": "ScienceEcosystem/1.0 (mailto:info@scienceecosystem.org)" },
     signal: AbortSignal.timeout(10000),
   }).catch(() => null);

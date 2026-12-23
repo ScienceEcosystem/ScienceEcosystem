@@ -6,6 +6,8 @@
   var UNPAYWALL_EMAIL = "info@scienceecosystem.org"; // for Unpaywall compliance
 
   // ---------- helpers ----------
+  // href from outside data: http(s) only, escaped.
+  function safeHref(u){ u = String(u == null ? "" : u); return /^https?:\/\//i.test(u) ? escapeHtml(u) : "#"; }
   function escapeHtml(str){
     str = (str==null?"":String(str));
     return str.replace(/[&<>'"]/g, function(c){
@@ -250,14 +252,14 @@
     if (typeLabel) chips.push('<span class="badge badge-type">'+escapeHtml(typeLabel)+'</span>');
     var doiHref = doiUrl(doi);
     var oaPDF = get(work,"best_oa_location.url_for_pdf",null) || get(work,"primary_location.pdf_url",null) || get(work,"open_access.oa_url",null);
-    if (oaPDF) chips.push('<a class="badge badge-oa" href="'+oaPDF+'" target="_blank" rel="noopener">PDF</a>');
-    if (doiHref) chips.push('<a class="badge" href="'+doiHref+'" target="_blank" rel="noopener">DOI</a>');
-    if (work.id) chips.push('<a class="badge" href="'+work.id+'" target="_blank" rel="noopener">OpenAlex</a>');
+    if (oaPDF) chips.push('<a class="badge badge-oa" href="'+safeHref(oaPDF)+'" target="_blank" rel="noopener">PDF</a>');
+    if (doiHref) chips.push('<a class="badge" href="'+safeHref(doiHref)+'" target="_blank" rel="noopener">DOI</a>');
+    if (work.id) chips.push('<a class="badge" href="'+safeHref(work.id)+'" target="_blank" rel="noopener">OpenAlex</a>');
     if (Array.isArray(opts.extraChips)) chips = chips.concat(opts.extraChips);
 
     var citeSpec = globalThis.SE?.cite ? globalThis.SE.cite.fromOpenAlex(work) : null;
     var metaLinks = [];
-    if (doiHref) metaLinks.push('<a href="'+doiHref+'" target="_blank" rel="noopener">DOI</a>');
+    if (doiHref) metaLinks.push('<a href="'+safeHref(doiHref)+'" target="_blank" rel="noopener">DOI</a>');
     if (work.id) metaLinks.push('<a href="'+escapeHtml(work.id)+'" target="_blank" rel="noopener">OpenAlex</a>');
     var metaLinksHtml = metaLinks.join(" · ");
 

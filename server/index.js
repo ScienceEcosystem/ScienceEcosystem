@@ -31,6 +31,7 @@ import integrationRoutes from "./integrations.js";
 import { BoundedCache, memoryReport } from "./memcache.js";
 import { visitorKind } from "./visitor-kind.js";
 import { createBandwidthGuard } from "./bandwidth-guard.js";
+import { isPrivateAddress, safeHttpAgent, safeHttpsAgent } from "./safe-fetch.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -140,6 +141,7 @@ if (!HAS_DATABASE_URL) {
 const SESSION_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
 
 const app = express();
+app.disable("x-powered-by");
 app.set("trust proxy", 1);
 // The domain now sits behind our own Cloudflare zone, in front of Render's.
 // req.ip would then be a Cloudflare edge address shared by many visitors, so
@@ -153,12 +155,17 @@ function clientIp(req) {
 // 100kb default. Parsed here first; the global parser below then skips it.
 app.use("/api/cite", express.json({ limit: "5mb" }));
 app.use(express.json());
+if (NODE_ENV === "production" && String(SESSION_SECRET).length < 32) {
+  console.warn("[security] SESSION_SECRET is shorter than 32 characters: set a long random value on Render.");
+}
 app.use(cookieParser(SESSION_SECRET));
 
 // ── Security headers ──────────────────────────────────────────────────────────
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  // Browsers that have been here once only ever use https (180 days).
+  if (NODE_ENV === "production") res.setHeader("Strict-Transport-Security", "max-age=15552000");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   // CSP: lock down to known origins; 'unsafe-inline' needed for current inline scripts
@@ -1149,8 +1156,8 @@ function parseOrcidRecord(rec) {
 
   const urls = {};
   for (const ru of (person?.["researcher-urls"]?.["researcher-url"] || [])) {
-    const value = ru?.url?.value;
-    if (!value) continue;
+    const value = String(ru?.url?.value || "").trim();
+    if (!/^https?:\/\/[^\s"'<>]+$/i.test(value)) continue; // web links only (no javascript: etc.)
     const urlName = ru?.["url-name"] || "";
     let field = ORCID_URL_NAME_MAP.find(([re]) => re.test(urlName))?.[1];
     if (!field) field = ORCID_URL_HOST_MAP.find(([re]) => re.test(value))?.[1];
@@ -2182,7 +2189,8 @@ app.use(citeRoutes);
 app.use(refcheckRoutes);
 app.use(integrationRoutes);
 
-app.get("/api/journal/integrity/clear-cache", (_req, res) => {
+app.get("/api/journal/integrity/clear-cache", async (req, res) => {
+  if (!(await requireAdmin(req, res))) return;
   clearJournalIntegrityCache();
   res.json({ ok: true, message: "Cache cleared" });
 });
@@ -2637,7 +2645,12 @@ app.get(["/paper", "/paper.html"], async (req, res, next) => {
   }
 });
 
-app.use(express.static(staticRoot, {
+// staticRoot is the whole project folder, so only these paths are public:
+// pages, assets/, scripts/, pdfjs/ and the few root files browsers need.
+// Everything else (server/, routes/, migrations/, node_modules/, uploads/,
+// business_plan/, *.md, package.json …) gets a 404. Add new public folders here.
+const PUBLIC_STATIC = /^\/(?:$|[A-Za-z0-9_-]+(?:\.html)?$|(?:assets|scripts|pdfjs)\/|(?:style\.css|manifest\.json|service-worker\.js|robots\.txt|sitemap\.xml)$)/;
+const serveStatic = express.static(staticRoot, {
   extensions: ["html"],
   setHeaders(res, filePath) {
     const ext = path.extname(filePath).toLowerCase();
@@ -2656,7 +2669,8 @@ app.use(express.static(staticRoot, {
       res.set("Cache-Control", NODE_ENV === "production" ? "public, max-age=604800" : "no-cache");
     }
   }
-}));
+});
+app.use((req, res, next) => (PUBLIC_STATIC.test(req.path) && !req.path.includes("..")) ? serveStatic(req, res, next) : next());
 
 function isPathInside(baseDir, targetPath) {
   const rel = path.relative(baseDir, targetPath);
@@ -4294,34 +4308,7 @@ app.post("/api/library/add-by-doi", async (req, res) => {
 });
 
 // ---- Save a plain web page (no DOI) as a library item, Zotero-style ----
-// SSRF guard: every connection (including redirect hops) resolves through a
-// custom lookup that refuses loopback/private/link-local/metadata addresses.
-function isPrivateAddress(ip) {
-  if (!ip) return true;
-  if (ip.includes(":")) {
-    const l = ip.toLowerCase();
-    if (l === "::1" || l === "::" || l.startsWith("fe80") || l.startsWith("fc") || l.startsWith("fd")) return true;
-    const m = l.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    return m ? isPrivateAddress(m[1]) : false;
-  }
-  const p = ip.split(".").map(Number);
-  if (p.length !== 4 || p.some(n => !Number.isInteger(n))) return true;
-  const [a, b] = p;
-  return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) || (a === 192 && b === 0) || a >= 224;
-}
-function safeLookup(hostname, options, cb) {
-  dns.lookup(hostname, { all: true, verbatim: true }, (err, addrs) => {
-    if (err) return cb(err);
-    const ok = (addrs || []).filter(a => !isPrivateAddress(a.address));
-    if (!ok.length) return cb(new Error("Blocked address"));
-    if (options && options.all) return cb(null, ok);
-    cb(null, ok[0].address, ok[0].family);
-  });
-}
-const safeHttpAgent = new http.Agent({ lookup: safeLookup });
-const safeHttpsAgent = new https.Agent({ lookup: safeLookup });
+// SSRF guard (isPrivateAddress, safe agents): see server/safe-fetch.js.
 
 function normalizeWebUrl(raw) {
   let u;

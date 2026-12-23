@@ -27,6 +27,8 @@
   // ---------- Helpers ----------
   function $(id){ return document.getElementById(id); }
   function getParam(name){ return new URLSearchParams(location.search).get(name); }
+  // href from outside data: http(s) only, escaped.
+  function safeHref(u){ u = String(u || ""); return /^https?:\/\//i.test(u) ? escapeHtml(u) : "#"; }
   function escapeHtml(str){
     str = (str==null?"":String(str));
     return str.replace(/[&<>'"]/g, function(c){
@@ -2650,7 +2652,7 @@
           </div>
           <h4>${escapeHtml(resources.osf.title)}</h4>
           ${resources.osf.description ? `<p class="resource-description">${escapeHtml(resources.osf.description)}</p>` : ''}
-          <a href="${resources.osf.url}" target="_blank" class="btn-resource">
+          <a href="${safeHref(resources.osf.url)}" target="_blank" class="btn-resource">
             View Project Materials →
           </a>
         </div>
@@ -2665,11 +2667,11 @@
         html += `
           <div class="resource-item">
             <div class="resource-meta">
-              <span class="resource-badge">${dataset.source}</span>
+              <span class="resource-badge">${escapeHtml(dataset.source || "")}</span>
               ${dataset.publisher ? `<span class="resource-publisher">${escapeHtml(dataset.publisher)}</span>` : ''}
             </div>
-            <a href="${dataset.url}" target="_blank" class="resource-link">
-              ${dataset.title ? escapeHtml(dataset.title) : dataset.doi}
+            <a href="${safeHref(dataset.url)}" target="_blank" class="resource-link">
+              ${escapeHtml(dataset.title || dataset.doi || "")}
             </a>
           </div>
         `;
@@ -2685,8 +2687,8 @@
         html += `
           <div class="resource-item">
             <span class="resource-badge">GitHub</span>
-            <a href="${code.url}" target="_blank" class="resource-link">
-              ${code.name || code.url}
+            <a href="${safeHref(code.url)}" target="_blank" class="resource-link">
+              ${escapeHtml(code.name || code.url || "")}
             </a>
           </div>
         `;
